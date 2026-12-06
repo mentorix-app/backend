@@ -13,7 +13,7 @@
 | Database | PostgreSQL, schema `mentorix`, pgx + sqlc, golang-migrate |
 | Cache/rate limits | Redis |
 | Auth | JWT + opaque refresh (cookie or JSON body); Google and Apple ID tokens checked with go-oidc |
-| Deployment | Render Blueprint ([`render.yaml`](../render.yaml)): stage from `develop`; CI-gated Deploy Hook |
+| Deployment | Render Blueprint ([`render.yaml`](../render.yaml)): stage from `main`; CI-gated Deploy Hook |
 | Logs | `log/slog`, request ID |
 
 Migrations: version **36**, checked by `./scripts/migrate-check.sh`.

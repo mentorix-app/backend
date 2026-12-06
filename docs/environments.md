@@ -1,8 +1,8 @@
 # Environments
 
 1. **Local** — Postgres + Redis, `make run` or `make dev`; see [Env](#env) for env files.
-2. **Stage** — `develop` → CI → Deploy Hook → `mentorix-api-stage`.
-3. **Prod** — later (`main` + separate services); not yet in [`render.yaml`](../render.yaml).
+2. **Stage** — `main` → CI → Deploy Hook → `mentorix-api-stage`.
+3. **Prod** — later (manual deploy from `main`, separate services); not yet in [`render.yaml`](../render.yaml).
 
 Do not commit secrets.
 
@@ -19,7 +19,7 @@ Plans: web **starter**, Postgres **basic-256mb** (PG 16), Redis **starter**, reg
 ## Release flow (current)
 
 ```text
-feature/* → PR → develop → CI → Deploy stage → smoke
+feature/* → PR → main → CI → Deploy stage → smoke
 ```
 
 - Required check: `check` job (`make check-ci`).
@@ -33,7 +33,7 @@ feature/* → PR → develop → CI → Deploy stage → smoke
 
 ## GitHub setup (one-time)
 
-**Branch protection** (`develop`): require PR; required status `check`.
+**Branch protection** (`main`, the default and only integration branch): require PR; required status `check`.
 
 | Environment | Secrets |
 | --- | --- |
@@ -55,7 +55,7 @@ If `mentorix-api` / `mentorix-db` / `mentorix-redis` already appear in Dashboard
 | --- | --- |
 | migrate dirty | Check Render logs → fix / careful `migrate force` → redeploy |
 | `migrate down` of 000033 fails | It cannot run while `client_workout_completions` has rows with `source = 'app'`. It rolls back and leaves the database dirty at 32 with the schema still at 33; recovery is `migrate force 33`. Do not run the down on stage once the app has marks |
-| bad stage | fix-forward to `develop` or Rollback in Dashboard |
+| bad stage | fix-forward to `main` or Rollback in Dashboard |
 
 ## Env
 
