@@ -60,3 +60,12 @@ func createSingleBlockStore(ctx context.Context, store *program.Store, userID, p
 		Exercise:  &in,
 	})
 }
+
+// createNoteBlockStore adds a note at sortOrder (0 appends it) and returns the new detail.
+func createNoteBlockStore(ctx context.Context, store *program.Store, userID, programID, weekID, dayID uuid.UUID, text string, sortOrder int) (program.Detail, error) {
+	return store.CreateDayBlock(ctx, userID, programID, weekID, dayID, program.CreateDayBlockInput{
+		BlockType:   program.BlockTypeNote,
+		Instruction: &text,
+		SortOrder:   sortOrder,
+	})
+}

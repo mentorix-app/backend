@@ -39,26 +39,40 @@ func FilterDetailForClient(d Detail, clientUserID uuid.UUID) Detail {
 	return out
 }
 
-// dayHasSharedBlock reports whether the day keeps at least one block without rules.
+// dayHasSharedBlock reports whether the day is the same kind for every athlete.
+// A training day (see IsTrainingDay) needs a shared block with exercises; a
+// shared note does not count. A day without exercises is a rest day for all and
+// needs no shared block, so notes there can be restricted freely.
 func dayHasSharedBlock(day Day) bool {
+	if !IsTrainingDay(day) {
+		return true
+	}
 	for _, block := range day.Blocks {
-		if len(block.ClientUserIDs) == 0 {
+		if len(block.ClientUserIDs) == 0 && len(block.Exercises) > 0 {
 			return true
 		}
 	}
 	return false
 }
 
-// daySharedAfterRestrict reports whether the day still holds a shared block once
-// the block with blockKey becomes restricted. A day that does not hold the key,
-// or holds no blocks at all, is unaffected.
+// daySharedAfterRestrict reports whether the day still holds a shared block with
+// exercises once the block with blockKey becomes restricted. A day that does not
+// hold the key, is not a training day, or whose restricted block has no
+// exercises (a note) is unaffected.
 func daySharedAfterRestrict(day Day, blockKey uuid.UUID) bool {
+	if !IsTrainingDay(day) {
+		return true
+	}
 	holdsKey := false
 	for _, block := range day.Blocks {
-		if block.BlockKey == blockKey {
-			holdsKey = true
-			break
+		if block.BlockKey != blockKey {
+			continue
 		}
+		if len(block.Exercises) == 0 {
+			return true
+		}
+		holdsKey = true
+		break
 	}
 	if !holdsKey {
 		return true
@@ -67,7 +81,7 @@ func daySharedAfterRestrict(day Day, blockKey uuid.UUID) bool {
 		if block.BlockKey == blockKey {
 			continue
 		}
-		if len(block.ClientUserIDs) == 0 {
+		if len(block.ClientUserIDs) == 0 && len(block.Exercises) > 0 {
 			return true
 		}
 	}

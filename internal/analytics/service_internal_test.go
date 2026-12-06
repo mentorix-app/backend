@@ -54,6 +54,20 @@ func TestBuildProgress(t *testing.T) {
 	}
 }
 
+func TestBuildProgress_weeksWithoutTrainingDays(t *testing.T) {
+	rows := []sqlc.ListCycleWeekProgressRow{
+		{WeekNumber: 1, TotalDays: 0, CompletedDays: 0},
+		{WeekNumber: 2, TotalDays: 0, CompletedDays: 0},
+	}
+	p := buildProgress(rows)
+	if p.TotalTrainingDays != 0 || p.CompletionPercent != 0 || len(p.Weeks) != 2 {
+		t.Fatalf("progress = %+v, want 0 days, 0 percent and both weeks kept", p)
+	}
+	if p.CompletionPercent != p.CompletionPercent {
+		t.Fatal("completion percent is NaN")
+	}
+}
+
 func TestMapProgramActivity(t *testing.T) {
 	programID := uuid.New()
 	first := time.Date(2026, 6, 1, 8, 0, 0, 0, time.UTC)

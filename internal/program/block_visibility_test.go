@@ -81,6 +81,13 @@ func TestDaySharedAfterRestrict(t *testing.T) {
 	keyA := uuid.New()
 	keyB := uuid.New()
 	keyC := uuid.New()
+	ex := []DayExercise{{}}
+	note := func(key uuid.UUID, clients ...uuid.UUID) DayBlock {
+		return DayBlock{BlockKey: key, BlockType: BlockTypeNote, ClientUserIDs: clients}
+	}
+	work := func(key uuid.UUID, clients ...uuid.UUID) DayBlock {
+		return DayBlock{BlockKey: key, Exercises: ex, ClientUserIDs: clients}
+	}
 
 	tests := []struct {
 		name     string
@@ -89,35 +96,56 @@ func TestDaySharedAfterRestrict(t *testing.T) {
 		want     bool
 	}{
 		{
-			name: "another shared block remains",
-			day: Day{Blocks: []DayBlock{
-				{BlockKey: keyA},
-				{BlockKey: keyB, ClientUserIDs: []uuid.UUID{petya}},
-				{BlockKey: keyC},
-			}},
+			name:     "another shared exercise block remains",
+			day:      Day{Blocks: []DayBlock{work(keyA), work(keyB, petya), work(keyC)}},
 			restrict: keyA,
 			want:     true,
 		},
 		{
-			name: "restricting the last shared block leaves none",
-			day: Day{Blocks: []DayBlock{
-				{BlockKey: keyA},
-				{BlockKey: keyB, ClientUserIDs: []uuid.UUID{petya}},
-			}},
+			name:     "restricting the last shared exercise block leaves none",
+			day:      Day{Blocks: []DayBlock{work(keyA), work(keyB, petya)}},
 			restrict: keyA,
 			want:     false,
 		},
 		{
+			name:     "a shared note does not count as the shared block",
+			day:      Day{Blocks: []DayBlock{note(keyA), work(keyB)}},
+			restrict: keyB,
+			want:     false,
+		},
+		{
+			name:     "a shared note next to a restricted exercise block does not count",
+			day:      Day{Blocks: []DayBlock{note(keyA), work(keyB, petya), work(keyC)}},
+			restrict: keyC,
+			want:     false,
+		},
+		{
+			name:     "restricting a note in a mixed day is allowed",
+			day:      Day{Blocks: []DayBlock{note(keyA), work(keyB)}},
+			restrict: keyA,
+			want:     true,
+		},
+		{
+			name:     "restricting a note in a notes-only day is allowed",
+			day:      Day{Blocks: []DayBlock{note(keyA), note(keyB)}},
+			restrict: keyA,
+			want:     true,
+		},
+		{
+			name:     "a day without exercises is unaffected",
+			day:      Day{Blocks: []DayBlock{{BlockKey: keyA}, {BlockKey: keyB, ClientUserIDs: []uuid.UUID{petya}}}},
+			restrict: keyA,
+			want:     true,
+		},
+		{
 			name:     "day without the key is unaffected",
-			day:      Day{Blocks: []DayBlock{{BlockKey: keyA}}},
+			day:      Day{Blocks: []DayBlock{work(keyA)}},
 			restrict: keyC,
 			want:     true,
 		},
 		{
-			name: "day of only restricted blocks is unaffected by a key it does not hold",
-			day: Day{Blocks: []DayBlock{
-				{BlockKey: keyA, ClientUserIDs: []uuid.UUID{petya}},
-			}},
+			name:     "day of only restricted blocks is unaffected by a key it does not hold",
+			day:      Day{Blocks: []DayBlock{work(keyA, petya)}},
 			restrict: keyC,
 			want:     true,
 		},
@@ -140,6 +168,7 @@ func TestDaySharedAfterRestrict(t *testing.T) {
 
 func TestDayHasSharedBlock(t *testing.T) {
 	petya := uuid.New()
+	ex := []DayExercise{{}}
 
 	tests := []struct {
 		name string
@@ -147,19 +176,32 @@ func TestDayHasSharedBlock(t *testing.T) {
 		want bool
 	}{
 		{
-			name: "day keeps one shared block",
-			day:  Day{Blocks: []DayBlock{{ClientUserIDs: []uuid.UUID{petya}}, {}}},
+			name: "day keeps one shared exercise block",
+			day:  Day{Blocks: []DayBlock{{Exercises: ex, ClientUserIDs: []uuid.UUID{petya}}, {Exercises: ex}}},
 			want: true,
 		},
 		{
-			name: "every block in the day is restricted",
-			day:  Day{Blocks: []DayBlock{{ClientUserIDs: []uuid.UUID{petya}}}},
+			name: "every exercise block in the day is restricted",
+			day:  Day{Blocks: []DayBlock{{Exercises: ex, ClientUserIDs: []uuid.UUID{petya}}}},
 			want: false,
 		},
 		{
-			name: "day with no blocks at all",
-			day:  Day{},
+			name: "only a shared note sits next to a restricted exercise block",
+			day: Day{Blocks: []DayBlock{
+				{BlockType: BlockTypeNote},
+				{Exercises: ex, ClientUserIDs: []uuid.UUID{petya}},
+			}},
 			want: false,
+		},
+		{
+			name: "notes-only day needs no shared block",
+			day:  Day{Blocks: []DayBlock{{BlockType: BlockTypeNote, ClientUserIDs: []uuid.UUID{petya}}}},
+			want: true,
+		},
+		{
+			name: "day with no blocks at all is a rest day",
+			day:  Day{},
+			want: true,
 		},
 	}
 
@@ -169,5 +211,21 @@ func TestDayHasSharedBlock(t *testing.T) {
 				t.Fatalf("dayHasSharedBlock() = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestFilterDetailForClient_notes(t *testing.T) {
+	petya := uuid.New()
+	vasya := uuid.New()
+	shared := DayBlock{ID: uuid.New(), BlockKey: uuid.New(), BlockType: BlockTypeNote, Instruction: "all"}
+	personal := DayBlock{ID: uuid.New(), BlockKey: uuid.New(), BlockType: BlockTypeNote, Instruction: "petya", ClientUserIDs: []uuid.UUID{petya}}
+	d := Detail{Weeks: []Week{{Days: []Day{{Blocks: []DayBlock{shared, personal}}}}}}
+
+	got := FilterDetailForClient(d, vasya).Weeks[0].Days[0].Blocks
+	if len(got) != 1 || got[0].ID != shared.ID {
+		t.Fatalf("other client sees %d blocks, want only the shared note", len(got))
+	}
+	if got := FilterDetailForClient(d, petya).Weeks[0].Days[0].Blocks; len(got) != 2 {
+		t.Fatalf("listed client sees %d blocks, want 2", len(got))
 	}
 }

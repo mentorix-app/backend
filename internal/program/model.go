@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -153,9 +154,62 @@ type DayExerciseInput struct {
 }
 
 type CreateDayBlockInput struct {
-	BlockType BlockType
-	SortOrder int // 0 = append to day
-	Exercise  *DayExerciseInput
+	BlockType   BlockType
+	SortOrder   int // 0 = append to day
+	Exercise    *DayExerciseInput
+	Instruction *string // text of a note; ignored for a single block
+}
+
+const maxNoteLen = 1000
+
+// noteInstruction returns the trimmed text of a note. A note needs 1 to maxNoteLen characters
+// once the surrounding whitespace is gone.
+func noteInstruction(v *string) (string, error) {
+	if v == nil {
+		return "", fmt.Errorf("%w: instruction is required for note block", ErrValidation)
+	}
+	text := strings.TrimSpace(*v)
+	if text == "" {
+		return "", fmt.Errorf("%w: note instruction must not be empty", ErrValidation)
+	}
+	if hasNoteControlCharacter(text) {
+		return "", fmt.Errorf("%w: note instruction contains control characters", ErrValidation)
+	}
+	if !hasVisibleRune(text) {
+		return "", fmt.Errorf("%w: note instruction must contain visible text", ErrValidation)
+	}
+	if utf8.RuneCountInString(text) > maxNoteLen {
+		return "", fmt.Errorf("%w: note instruction exceeds %d characters", ErrValidation, maxNoteLen)
+	}
+	return text, nil
+}
+
+// hasNoteControlCharacter reports a control character other than a line break or a tab, or a
+// Unicode format character (category Cf) such as U+202E right-to-left override, which can
+// reorder the text a client shows. Postgres refuses a NUL in text, and the others have no use
+// in a note. The zero-width space, non-joiner and joiner (U+200B to U+200D) stay allowed:
+// scripts and emoji sequences need them, and a note made only of them is refused elsewhere.
+// Variation selectors (U+FE00 to U+FE0F) are category Mn, so they pass.
+func hasNoteControlCharacter(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' {
+			return true
+		}
+		if unicode.Is(unicode.Cf, r) && r != '\u200b' && r != '\u200c' && r != '\u200d' {
+			return true
+		}
+	}
+	return false
+}
+
+// hasVisibleRune reports a rune that shows something: a zero-width space is not graphic.
+func hasVisibleRune(s string) bool {
+	for _, r := range s {
+		if unicode.IsGraphic(r) && !unicode.IsSpace(r) {
+			return true
+		}
+	}
+	return false
 }
 
 func (in CreateDayBlockInput) ValidateDraft() error {
@@ -163,8 +217,15 @@ func (in CreateDayBlockInput) ValidateDraft() error {
 	if blockType == "" {
 		blockType = BlockTypeSingle
 	}
+	if blockType == BlockTypeNote {
+		if in.Exercise != nil {
+			return fmt.Errorf("%w: note block cannot have an exercise", ErrValidation)
+		}
+		_, err := noteInstruction(in.Instruction)
+		return err
+	}
 	if blockType != BlockTypeSingle {
-		return fmt.Errorf("%w: only single blocks can be created directly; use merge for groups", ErrValidation)
+		return fmt.Errorf("%w: only single and note blocks can be created directly; use merge for groups", ErrValidation)
 	}
 	if in.Exercise == nil {
 		return fmt.Errorf("%w: exercise is required for single block", ErrValidation)
@@ -292,6 +353,9 @@ func (in BlockPatchInput) Validate() error {
 		if !in.BlockType.valid() {
 			return fmt.Errorf("%w: invalid block_type", ErrValidation)
 		}
+		if *in.BlockType == BlockTypeNote {
+			return fmt.Errorf("%w: note block_type cannot be set via patch", ErrValidation)
+		}
 		if !in.BlockType.isGroup() {
 			return fmt.Errorf("%w: single block_type cannot be set via patch", ErrValidation)
 		}
@@ -324,7 +388,14 @@ func validatePublishDetail(d Detail) error {
 		for _, day := range week.Days {
 			dayHasExercises := false
 			for _, block := range day.Blocks {
-				if block.BlockType == BlockTypeSingle {
+				if block.BlockType == BlockTypeNote {
+					if len(block.Exercises) != 0 {
+						return fmt.Errorf("%w: note block cannot have exercises", ErrValidation)
+					}
+					if _, err := noteInstruction(&block.Instruction); err != nil {
+						return err
+					}
+				} else if block.BlockType == BlockTypeSingle {
 					if len(block.Exercises) != 1 {
 						return fmt.Errorf("%w: single block must have exactly one exercise", ErrValidation)
 					}

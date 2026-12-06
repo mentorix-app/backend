@@ -1301,3 +1301,292 @@ func TestExtractBlockExercise_concurrentWithRestrictInheritsGroupClients(t *test
 		}
 	}
 }
+
+// publishAndAssign publishes the fixture program through the service, which
+// runs publish validation, and assigns it to a new client. It returns the client.
+func (f *settingsFixture) publishAndAssign(t *testing.T, prefix string) uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+	f.fillMetadata(t)
+	svc := program.NewService(f.pool, program.WithQuotaChecker(nil))
+	if _, err := svc.Publish(ctx, f.trainer, f.programID); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	clientUserID, trainerID := seedAssignedClient(t, f.pool, f.trainer, prefix+"-client")
+	programID := f.programID
+	if _, err := f.store.SetClientProgramAssignment(ctx, f.trainer, trainerID, clientUserID, &programID); err != nil {
+		t.Fatalf("SetClientProgramAssignment: %v", err)
+	}
+	return clientUserID
+}
+
+func (f *settingsFixture) restrict(blockID, clientUserID uuid.UUID) error {
+	_, err := f.store.SetBlockClients(context.Background(), f.trainer, f.programID, f.weekID, blockID,
+		[]uuid.UUID{clientUserID})
+	return err
+}
+
+// deleteSingle removes a single block by deleting its only exercise.
+func (f *settingsFixture) deleteSingle(t *testing.T, block program.DayBlock) {
+	t.Helper()
+	if len(block.Exercises) != 1 {
+		t.Fatalf("block %s has %d exercises, want 1", block.ID, len(block.Exercises))
+	}
+	if _, err := f.store.DeleteBlockExercise(context.Background(), f.trainer, f.programID, f.weekID,
+		block.ID, block.Exercises[0].ID); err != nil {
+		t.Fatalf("DeleteBlockExercise: %v", err)
+	}
+}
+
+func (f *settingsFixture) publishUpdate() error {
+	svc := program.NewService(f.pool, program.WithQuotaChecker(nil))
+	_, err := svc.PublishUpdate(context.Background(), f.trainer, f.programID)
+	return err
+}
+
+func (f *settingsFixture) requireShared(t *testing.T, blockID uuid.UUID) {
+	t.Helper()
+	if got := f.block(t, blockID).ClientUserIDs; len(got) != 0 {
+		t.Fatalf("block %s has rules %v after a refused restrict, want none", blockID, got)
+	}
+}
+
+func TestSetBlockClients_note_refusesOnlyExerciseBlockInWorkingCopy(t *testing.T) {
+	f := newSettingsFixture(t, "vis-note-working")
+	e1 := f.addSingle(t, "3", "10")
+	e2 := f.addSingle(t, "3", "10")
+	client := f.publishAndAssign(t, "vis-note-working")
+
+	// The published version keeps E2; only the working copy ends up as [E1, note].
+	f.deleteSingle(t, e2)
+	f.addNote(t, "Warm up for ten minutes")
+
+	if err := f.restrict(e1.ID, client); !errors.Is(err, program.ErrLastSharedBlock) {
+		t.Fatalf("restrict E1 error = %v, want ErrLastSharedBlock: a shared note is no shared exercise block", err)
+	}
+	f.requireShared(t, e1.ID)
+}
+
+func TestSetBlockClients_note_refusesOnlyExerciseBlockInAssignedVersionOnly(t *testing.T) {
+	f := newSettingsFixture(t, "vis-note-version")
+	f.addNote(t, "Warm up for ten minutes")
+	e1 := f.addSingle(t, "3", "10")
+	client := f.publishAndAssign(t, "vis-note-version")
+
+	// E2 exists only in the working copy: the assigned version is [note, E1].
+	f.addSingle(t, "3", "10")
+
+	if err := f.restrict(e1.ID, client); !errors.Is(err, program.ErrLastSharedBlock) {
+		t.Fatalf("restrict E1 error = %v, want ErrLastSharedBlock", err)
+	}
+	f.requireShared(t, e1.ID)
+}
+
+func TestSetBlockClients_note_refusesOnlyExerciseBlockInLatestUnassignedVersion(t *testing.T) {
+	f := newSettingsFixture(t, "vis-note-latest")
+	ctx := context.Background()
+	e1 := f.addSingle(t, "3", "10")
+	e2 := f.addSingle(t, "3", "10")
+	client := f.publishAndAssign(t, "vis-note-latest")
+
+	// v2 is [E1, note]; the client stays on v1 because publishing never moves assignments.
+	f.deleteSingle(t, e2)
+	f.addNote(t, "Warm up for ten minutes")
+	if err := f.publishUpdate(); err != nil {
+		t.Fatalf("PublishUpdate (v2): %v", err)
+	}
+	// The working copy gets another exercise block, so only v2 would break.
+	if _, err := createSingleBlockStore(ctx, f.store, f.trainer, f.programID, f.weekID, f.dayID,
+		program.DayExerciseInput{ExerciseID: f.exercise}); err != nil {
+		t.Fatalf("add E2': %v", err)
+	}
+
+	if err := f.restrict(e1.ID, client); !errors.Is(err, program.ErrLastSharedBlock) {
+		t.Fatalf("restrict E1 error = %v, want ErrLastSharedBlock", err)
+	}
+	f.requireShared(t, e1.ID)
+}
+
+func TestSetBlockClients_note_canBeRestrictedInMixedAndNotesOnlyDays(t *testing.T) {
+	f := newSettingsFixture(t, "vis-note-free")
+	ctx := context.Background()
+	f.addSingle(t, "3", "10")
+	mixedNote := f.addNote(t, "Mixed day note")
+	restDay := f.detail(t).Weeks[0].Days[1]
+	var restNotes []uuid.UUID
+	for _, text := range []string{"Rest day one", "Rest day two"} {
+		d, err := createNoteBlockStore(ctx, f.store, f.trainer, f.programID, f.weekID, restDay.ID, text, 0)
+		if err != nil {
+			t.Fatalf("note on the second day: %v", err)
+		}
+		day, _ := findDay(d.Weeks[0], restDay.ID)
+		restNotes = append(restNotes, day.Blocks[len(day.Blocks)-1].ID)
+	}
+	client := f.publishAndAssign(t, "vis-note-free")
+
+	// The mixed day keeps its shared exercise block; the notes-only day is a rest
+	// day for everyone, so even the last shared note may be restricted.
+	for _, id := range append([]uuid.UUID{mixedNote.ID}, restNotes...) {
+		if err := f.restrict(id, client); err != nil {
+			t.Fatalf("restrict note %s: %v", id, err)
+		}
+		if got := f.block(t, id).ClientUserIDs; len(got) != 1 || got[0] != client {
+			t.Fatalf("note %s client rules = %v, want [%s]", id, got, client)
+		}
+	}
+
+	// A restricted note is hidden from other athletes in the frozen version.
+	versionID := *f.detail(t).LatestProgramVersionID
+	other, err := f.store.GetVersionDetailForClient(ctx, versionID, uuid.New())
+	if err != nil {
+		t.Fatalf("GetVersionDetailForClient (other): %v", err)
+	}
+	for _, b := range other.Weeks[0].Days[0].Blocks {
+		if b.BlockType == program.BlockTypeNote {
+			t.Fatalf("other athlete sees restricted note %q", b.Instruction)
+		}
+	}
+	own, err := f.store.GetVersionDetailForClient(ctx, versionID, client)
+	if err != nil {
+		t.Fatalf("GetVersionDetailForClient (own): %v", err)
+	}
+	seen := 0
+	for _, b := range own.Weeks[0].Days[0].Blocks {
+		if b.BlockType == program.BlockTypeNote {
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("listed athlete sees %d notes on day 1, want 1", seen)
+	}
+}
+
+func TestSetBlockClients_note_concurrentRestrictKeepsSharedExerciseBlock(t *testing.T) {
+	f := newSettingsFixture(t, "vis-note-race")
+	ctx := context.Background()
+	f.addNote(t, "Warm up for ten minutes")
+	a := f.addSingle(t, "3", "10")
+	b := f.addSingle(t, "3", "10")
+	client := f.publishAndAssign(t, "vis-note-race")
+
+	// Same experiment as TestSetBlockClients_concurrentRestrictKeepsSharedBlock: the
+	// shared note must not make the two requests see "someone else stays shared".
+	const attempts = 15
+	for attempt := 0; attempt < attempts; attempt++ {
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		start := make(chan struct{})
+		for i, id := range []uuid.UUID{a.ID, b.ID} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				errs[i] = f.restrict(id, client)
+			}()
+		}
+		close(start)
+		wg.Wait()
+
+		refused := 0
+		for _, err := range errs {
+			switch {
+			case errors.Is(err, program.ErrLastSharedBlock):
+				refused++
+			case err != nil:
+				t.Fatalf("attempt %d: unexpected error: %v", attempt, err)
+			}
+		}
+		if refused != 1 {
+			t.Fatalf("attempt %d: ErrLastSharedBlock count = %d, want exactly 1 (errs=%v)", attempt, refused, errs)
+		}
+		day := f.detail(t).Weeks[0].Days[0]
+		shared := 0
+		for _, blk := range day.Blocks {
+			if len(blk.ClientUserIDs) == 0 && len(blk.Exercises) > 0 {
+				shared++
+			}
+		}
+		if shared == 0 {
+			t.Fatalf("attempt %d: no shared exercise block left: %+v", attempt, day.Blocks)
+		}
+		for _, id := range []uuid.UUID{a.ID, b.ID} {
+			if _, err := f.store.SetBlockClients(ctx, f.trainer, f.programID, f.weekID, id, nil); err != nil {
+				t.Fatalf("attempt %d: reset block: %v", attempt, err)
+			}
+		}
+	}
+}
+
+// TestPublishUpdate_refusesDayWhoseOnlySharedBlockIsANote covers the paths that
+// can leave a training day with a shared note and only restricted exercise
+// blocks. SetBlockClients does not guard them; publish validation is the
+// backstop, as it is for plain blocks.
+func TestPublishUpdate_refusesDayWhoseOnlySharedBlockIsANote(t *testing.T) {
+	t.Run("last shared exercise block deleted", func(t *testing.T) {
+		f := newSettingsFixture(t, "vis-pub-delete")
+		f.addNote(t, "Warm up for ten minutes")
+		e1 := f.addSingle(t, "3", "10")
+		e2 := f.addSingle(t, "3", "10")
+		client := f.publishAndAssign(t, "vis-pub-delete")
+
+		if err := f.restrict(e1.ID, client); err != nil {
+			t.Fatalf("restrict E1: %v", err)
+		}
+		f.deleteSingle(t, e2)
+		if err := f.publishUpdate(); !errors.Is(err, program.ErrLastSharedBlock) {
+			t.Fatalf("PublishUpdate error = %v, want ErrLastSharedBlock", err)
+		}
+	})
+
+	t.Run("first exercise added to a restricted empty group", func(t *testing.T) {
+		f := newSettingsFixture(t, "vis-pub-empty-group")
+		ctx := context.Background()
+		f.addNote(t, "Warm up for ten minutes")
+		single := f.addSingle(t, "3", "10")
+		group := f.addGroup(t)
+		client := f.publishAndAssign(t, "vis-pub-empty-group")
+
+		// The published version keeps the single block shared. In the working copy the
+		// emptied group leaves a rest day, so restricting it is allowed there.
+		f.deleteSingle(t, single)
+		for _, ex := range group.Exercises {
+			if _, err := f.store.DeleteBlockExercise(ctx, f.trainer, f.programID, f.weekID, group.ID, ex.ID); err != nil {
+				t.Fatalf("DeleteBlockExercise: %v", err)
+			}
+		}
+		if err := f.restrict(group.ID, client); err != nil {
+			t.Fatalf("restrict the empty group: %v", err)
+		}
+		sets, reps := "3", "10"
+		in := program.DayExerciseInput{ExerciseID: f.exercise, Sets: &sets, Reps: &reps}
+		in.NormalizeVolume()
+		if _, err := f.store.AddBlockExercise(ctx, f.trainer, f.programID, f.weekID, group.ID, in); err != nil {
+			t.Fatalf("AddBlockExercise: %v", err)
+		}
+		if err := f.publishUpdate(); !errors.Is(err, program.ErrLastSharedBlock) {
+			t.Fatalf("PublishUpdate error = %v, want ErrLastSharedBlock", err)
+		}
+	})
+
+	t.Run("exercises moved from the shared group into a restricted one", func(t *testing.T) {
+		f := newSettingsFixture(t, "vis-pub-move")
+		ctx := context.Background()
+		f.addNote(t, "Warm up for ten minutes")
+		shared := f.addGroup(t)
+		personal := f.addGroup(t)
+		client := f.publishAndAssign(t, "vis-pub-move")
+
+		if err := f.restrict(personal.ID, client); err != nil {
+			t.Fatalf("restrict the second group: %v", err)
+		}
+		for _, ex := range shared.Exercises {
+			if _, err := f.store.MoveExerciseToBlock(ctx, f.trainer, f.programID, f.weekID, shared.ID, ex.ID, personal.ID); err != nil {
+				t.Fatalf("MoveExerciseToBlock: %v", err)
+			}
+		}
+		// The emptied shared group is already refused by the group rule.
+		if err := f.publishUpdate(); !errors.Is(err, program.ErrValidation) {
+			t.Fatalf("PublishUpdate error = %v, want ErrValidation (empty group)", err)
+		}
+	})
+}

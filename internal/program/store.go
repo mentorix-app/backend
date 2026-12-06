@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -704,8 +705,16 @@ func (s *Store) CreateDayBlock(ctx context.Context, userID, programID, weekID, d
 	}
 
 	blockType := BlockTypeSingle
+	instruction := ""
 	if in.BlockType != "" && in.BlockType != BlockTypeSingle {
-		return Detail{}, fmt.Errorf("%w: only single blocks can be created directly; use merge for groups", ErrValidation)
+		// ValidateDraft owns the rules for note text and for the refusal of groups.
+		if err := in.ValidateDraft(); err != nil {
+			return Detail{}, err
+		}
+		if in.BlockType == BlockTypeNote {
+			blockType = BlockTypeNote
+			instruction = strings.TrimSpace(*in.Instruction)
+		}
 	}
 	if in.Exercise != nil {
 		if err := s.ensureExerciseUsable(ctx, userID, in.Exercise.ExerciseID); err != nil {
@@ -724,7 +733,7 @@ func (s *Store) CreateDayBlock(ctx context.Context, userID, programID, weekID, d
 		return Detail{}, fmt.Errorf("lock program: %w", err)
 	}
 	dayPG := pgconv.ToPGUUID(dayID)
-	blockRow, err := qtx.InsertDayBlock(ctx, insertDayBlockParams(dayPG, string(blockType), "", 1, userID))
+	blockRow, err := qtx.InsertDayBlock(ctx, insertDayBlockParams(dayPG, string(blockType), instruction, 1, userID))
 	if err != nil {
 		return Detail{}, fmt.Errorf("insert day block: %w", err)
 	}

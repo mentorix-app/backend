@@ -122,12 +122,15 @@ type DayBlockCreateRequest struct {
 	BlockType BlockType                 `json:"block_type"`
 	SortOrder int                       `json:"sort_order"`
 	Exercise  *DayExerciseUpsertRequest `json:"exercise"`
+	// Instruction is the text of a note block.
+	Instruction *string `json:"instruction"`
 }
 
 func (b DayBlockCreateRequest) toInput() (CreateDayBlockInput, error) {
 	in := CreateDayBlockInput{
-		BlockType: b.BlockType,
-		SortOrder: b.SortOrder,
+		BlockType:   b.BlockType,
+		SortOrder:   b.SortOrder,
+		Instruction: b.Instruction,
 	}
 	if b.Exercise != nil {
 		ex, err := b.Exercise.toInput()

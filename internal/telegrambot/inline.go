@@ -112,10 +112,13 @@ func programWeeksKeyboard(weeks []program.Week, completed map[uuid.UUID]struct{}
 func programDaysKeyboard(weekNumber int, days []program.Day, completed map[uuid.UUID]struct{}) tgbotapi.InlineKeyboardMarkup {
 	rows := make([][]tgbotapi.InlineKeyboardButton, 0, len(days))
 	for _, d := range days {
-		if !dayHasExercises(d) {
+		if !dayIsVisible(d) {
 			continue
 		}
 		label := fmt.Sprintf("День %d", d.DayNumber)
+		if !dayHasExercises(d) {
+			label += " · отдых"
+		}
 		if _, ok := completed[d.DayKey]; ok {
 			label = "✅ " + label
 		}

@@ -35,11 +35,11 @@ func TestProgramDayKeyboard_completed(t *testing.T) {
 			{DayNumber: 2, Blocks: []program.DayBlock{{Exercises: []program.DayExercise{{ExerciseName: "b"}}}}},
 		},
 	}}
-	kb := programDayKeyboard(weeks, 1, 1, true)
+	kb := programDayKeyboard(weeks, 1, 1, weeks[0].Days[0], true)
 	if len(kb.InlineKeyboard) < 1 || kb.InlineKeyboard[0][0].Text != btnCompleteWorkoutDone {
 		t.Fatalf("%+v", kb)
 	}
-	kb = programDayKeyboard(weeks, 1, 1, false)
+	kb = programDayKeyboard(weeks, 1, 1, weeks[0].Days[0], false)
 	if kb.InlineKeyboard[0][0].Text != btnCompleteWorkout {
 		t.Fatalf("%+v", kb)
 	}
@@ -560,5 +560,43 @@ func TestBot_resultWithoutAssignmentClearsPending(t *testing.T) {
 	}
 	if _, ok, _ := pending.Get(context.Background(), "42"); ok {
 		t.Fatal("pending must be cleared")
+	}
+}
+
+func TestBot_resultOnRestDayIsRefused(t *testing.T) {
+	dayKey := uuid.New()
+	prog := programWithAssignment(dayKey)
+	prog.Program.Weeks[0].Days[0].Blocks = []program.DayBlock{
+		{BlockType: program.BlockTypeNote, Instruction: "Rest and stretch"},
+	}
+	pending := workoutcompletion.NewMemoryPendingStore()
+	_ = pending.Set(context.Background(), "42", workoutcompletion.Pending{
+		ClientUserID:        uuid.New(),
+		TrainerID:           prog.TrainerID,
+		ProgramID:           prog.Assignment.ProgramID,
+		ProgramVersionID:    prog.Assignment.ProgramVersionID,
+		ProgramAssignmentID: prog.Assignment.AssignmentID,
+		CompletionCycleID:   prog.Assignment.CompletionCycleID,
+		DayKey:              dayKey,
+		WeekNumber:          1,
+		DayNumber:           1,
+	})
+	store := &fakeWorkoutStore{}
+	api := &fakeTelegramAPI{}
+	bot := New(api, &fakeTrainerClient{program: prog},
+		WithWorkoutCompletions(workoutcompletion.New(store), pending))
+
+	bot.handleMessage(context.Background(), &tgbotapi.Message{
+		Chat: &tgbotapi.Chat{ID: 1}, From: &tgbotapi.User{ID: 42}, Text: "squats",
+	})
+
+	if store.insertions != 0 {
+		t.Fatalf("insertions = %d, want 0: a rest day cannot be completed", store.insertions)
+	}
+	if _, ok, _ := pending.Get(context.Background(), "42"); ok {
+		t.Fatal("pending must be cleared")
+	}
+	if len(api.sent) != 1 || api.sent[0].Text != formatProgramNotFoundMessage() {
+		t.Fatalf("sent = %+v, want the not-found text", api.sent)
 	}
 }

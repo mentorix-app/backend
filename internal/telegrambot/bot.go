@@ -289,12 +289,12 @@ func (b *Bot) handleProgramDay(ctx context.Context, chatID int64, telegramUserID
 		return
 	}
 	day, ok := findDay(week.Days, dayNumber)
-	if !ok || !dayHasExercises(*day) {
+	if !ok || !dayIsVisible(*day) {
 		b.sendText(chatID, formatProgramNotFoundMessage(), b.menu)
 		return
 	}
 	completed := false
-	if b.workouts != nil && resp.Assignment != nil {
+	if dayHasExercises(*day) && b.workouts != nil && resp.Assignment != nil {
 		completed, err = b.workouts.IsCompleted(ctx, resp.Assignment.CompletionCycleID, day.DayKey)
 		if err != nil {
 			b.sendText(chatID, menuErrorText(err), b.menu)
@@ -305,9 +305,13 @@ func (b *Bot) handleProgramDay(ctx context.Context, chatID int64, telegramUserID
 }
 
 func (b *Bot) sendProgramDay(chatID int64, weekNumber, dayNumber int, day program.Day, weeks []program.Week, completed bool) {
-	text := formatProgramDay(weekNumber, dayNumber, day)
-	inline := programDayKeyboard(weeks, weekNumber, dayNumber, completed)
-	b.sendMarkdownWithInline(chatID, text, b.menu, inline)
+	inline := programDayKeyboard(weeks, weekNumber, dayNumber, day, completed)
+	messages := splitMessages(formatProgramDayParts(weekNumber, dayNumber, day), messageLimit)
+	last := len(messages) - 1
+	for _, text := range messages[:last] {
+		b.sendMarkdown(chatID, text, b.menu)
+	}
+	b.sendMarkdownWithInline(chatID, messages[last], b.menu, inline)
 }
 
 func (b *Bot) handleTrainers(ctx context.Context, chatID int64, telegramUserID string) {
@@ -440,7 +444,7 @@ func (b *Bot) sendText(chatID int64, text string, keyboard tgbotapi.ReplyKeyboar
 	msg := tgbotapi.NewMessage(chatID, text)
 	msg.ReplyMarkup = keyboard
 	if _, err := b.api.Send(msg); err != nil {
-		_ = err
+		slog.Error("send telegram message", "chat_id", chatID, "error", err)
 	}
 }
 

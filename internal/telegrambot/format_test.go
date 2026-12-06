@@ -127,7 +127,7 @@ func TestFormatTrainers_singleNoProgram(t *testing.T) {
 
 func TestFormatBlocks_groupExerciseInstruction(t *testing.T) {
 	sets, reps := "3", "5"
-	text := formatBlocks([]program.DayBlock{{
+	text := formatDayBody([]program.DayBlock{{
 		BlockType: program.BlockTypeSkillWork,
 		Exercises: []program.DayExercise{{
 			ExerciseNameRu: "Подтягивания",
@@ -269,7 +269,7 @@ func TestProgramDayNavKeyboard_nextDayAndWeek(t *testing.T) {
 
 func TestFormatBlocks_withInstruction(t *testing.T) {
 	sets, reps := "3", "5"
-	text := formatBlocks([]program.DayBlock{{
+	text := formatDayBody([]program.DayBlock{{
 		BlockType:   program.BlockTypeSkillWork,
 		Instruction: "3 раунда, отдых 2 мин",
 		Exercises: []program.DayExercise{
@@ -334,7 +334,7 @@ func TestBlockTypeIcon_uniqueAmongGroupTypes(t *testing.T) {
 
 func TestFormatBlocks_exerciseInstruction(t *testing.T) {
 	sets, reps := "3", "10"
-	text := formatBlocks([]program.DayBlock{{
+	text := formatDayBody([]program.DayBlock{{
 		Exercises: []program.DayExercise{{
 			ExerciseNameRu: "Присед",
 			Sets:           &sets,
@@ -352,7 +352,7 @@ func TestFormatBlocks_exerciseInstruction(t *testing.T) {
 
 func TestFormatBlocks_multipleStandaloneExercises(t *testing.T) {
 	sets, reps := "3", "8"
-	text := formatBlocks([]program.DayBlock{
+	text := formatDayBody([]program.DayBlock{
 		{Exercises: []program.DayExercise{{
 			ExerciseNameRu: "Бросок мяча",
 			Sets:           &sets,
@@ -377,7 +377,7 @@ func TestFormatBlocks_multipleStandaloneExercises(t *testing.T) {
 
 func TestFormatBlocks(t *testing.T) {
 	sets, reps := "3", "10"
-	text := formatBlocks([]program.DayBlock{{
+	text := formatDayBody([]program.DayBlock{{
 		Exercises: []program.DayExercise{{
 			ExerciseNameRu: "Присед",
 			Sets:           &sets,
@@ -576,4 +576,11 @@ func TestFormatDurationSec(t *testing.T) {
 			t.Errorf("formatDurationSec(%d) = %q, want %q", tt.sec, got, tt.want)
 		}
 	}
+}
+
+// formatDayBody renders blocks through the production path and returns the text
+// after the day header.
+func formatDayBody(blocks []program.DayBlock) string {
+	parts := formatProgramDayParts(1, 1, program.Day{Blocks: blocks})
+	return strings.Join(parts[1:], messageSeparator)
 }

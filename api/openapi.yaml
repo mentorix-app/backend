@@ -2216,8 +2216,8 @@ paths:
       tags: [programs]
       summary: Create program day block
       description: >
-        Creates a single block (one exercise) in the day. Group blocks are
-        created only via merge.
+        Creates a single block (one exercise) or a `note` (free text, no
+        exercise) in the day. Group blocks are created only via merge.
       operationId: createProgramDayBlock
       security:
         - bearerAuth: []
@@ -2309,7 +2309,8 @@ paths:
       tags: [programs]
       summary: Merge program day blocks into one group
       description: >
-        The merged block gets the type `skill_work` and no format settings.
+        The merged block gets the type `skill_work` and no format settings. A
+        `note` cannot take part in a merge: 400.
       operationId: mergeProgramDayBlocks
       security:
         - bearerAuth: []
@@ -2400,6 +2401,8 @@ paths:
     post:
       tags: [programs]
       summary: Split group block into single blocks
+      description: >
+        A `note` cannot be split: 400.
       operationId: ungroupProgramDayBlock
       security:
         - bearerAuth: []
@@ -2426,6 +2429,7 @@ paths:
       tags: [programs]
       summary: Add exercise to a program day group block
       description: >
+        A `single` block or a `note` takes no exercise: 400.
         A block of type `emom`, `amrap`, `for_time`, `intervals`, `chipper` or
         `superset` carries no sets: a non-empty `sets` returns 400.
       operationId: addProgramBlockExercise
@@ -3580,6 +3584,9 @@ components:
           $ref: "#/components/schemas/ProgramBlockType"
         instruction:
           type: string
+          description: >-
+            Text of the block. For a `note` it is the note itself, 1 to 1000
+            characters after trimming.
         sort_order:
           type: integer
         client_user_ids:
@@ -3592,6 +3599,7 @@ components:
             format: uuid
         exercises:
           type: array
+          description: Always an array. Empty for a `note`.
           items:
             $ref: "#/components/schemas/ProgramDayExercise"
         created_at:
@@ -3643,6 +3651,7 @@ components:
         - conditioning
         - gymnastics
         - weightlifting
+        - note
 
     ProgramBlockGroupType:
       type: string
@@ -3658,7 +3667,7 @@ components:
         - conditioning
         - gymnastics
         - weightlifting
-      description: Group block types only; `single` is not patchable.
+      description: Group block types only; `single` and `note` are not patchable.
 
     ProgramDay:
       type: object
@@ -3743,13 +3752,12 @@ components:
 
     ProgramDayBlockCreate:
       type: object
-      required: [exercise]
       properties:
         block_type:
           type: string
-          enum: [single]
+          enum: [single, note]
           default: single
-          description: Only `single` is allowed; omit or use default.
+          description: Only `single` and `note` are allowed; omit for `single`.
         sort_order:
           type: integer
           minimum: 1
@@ -3757,9 +3765,17 @@ components:
             Optional 1-based position in the day. Omit to append at the end.
         exercise:
           $ref: "#/components/schemas/ProgramDayExerciseUpsert"
+        instruction:
+          type: string
+          maxLength: 1000
+          description: >
+            Text of a `note`, trimmed before it is stored; 1 to 1000
+            characters after trimming. Required for `note`. Ignored for `single`.
       description: >
-        Adds one exercise to the day as a `single` block. To create a group,
-        add singles and call merge.
+        Adds a `single` block with one exercise, or a `note` with free text and
+        no exercise. `exercise` is required for `single` and not allowed for
+        `note`; `instruction` is required for `note`. To create a group, add
+        singles and call merge.
 
     ProgramDayBlocksReorder:
       type: object
@@ -3806,6 +3822,9 @@ components:
         instruction:
           type: string
           maxLength: 5000
+          description: >
+            For a `note`, 1 to 1000 characters after trimming (the trimmed text
+            is stored); an empty text returns 400.
         rounds:
           type: integer
           nullable: true
@@ -3845,6 +3864,10 @@ components:
         carries over between the types that take it. Changing to a type without
         sets (`emom`, `amrap`, `for_time`, `intervals`, `chipper`, `superset`)
         clears the sets of the block's exercises.
+
+        A `note` takes only `instruction`. Its type cannot change, and no block
+        becomes a `note` by patch: 400. A format setting with a value returns
+        400.
 
     ProgramDayBlockMove:
       type: object

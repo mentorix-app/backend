@@ -62,7 +62,7 @@ func TestMigration36_convertsBlocksSetsAndSnapshots(t *testing.T) {
 	}
 
 	// Back to version 35, then write the data version 35 allowed.
-	stepMigration(t, connStr, -1)
+	stepMigration(t, connStr, -2)
 	types := []string{"ladder", "death_by", "complex", "emom", "amrap", "chipper", "strength", "single"}
 	for i, bt := range types {
 		for _, table := range []string{"program_week_day_blocks", "program_version_week_day_blocks"} {
@@ -107,7 +107,7 @@ func TestMigration36_convertsBlocksSetsAndSnapshots(t *testing.T) {
 		ids[name] = id
 	}
 
-	stepMigration(t, connStr, 1)
+	stepMigration(t, connStr, 2)
 
 	// Blocks: removed types became skill_work in both trees, the rest is unchanged.
 	want := []string{"skill_work", "skill_work", "skill_work", "emom", "amrap", "chipper", "strength", "single"}
@@ -232,7 +232,7 @@ func TestMigration36_downRestoresTheOldShape(t *testing.T) {
 	pool, connStr := NewPoolWithURL(t)
 	ctx := context.Background()
 
-	stepMigration(t, connStr, -1)
+	stepMigration(t, connStr, -2)
 	for _, table := range []string{"program_week_day_blocks", "program_version_week_day_blocks"} {
 		var n int
 		if err := pool.QueryRow(ctx, `
@@ -256,5 +256,5 @@ func TestMigration36_downRestoresTheOldShape(t *testing.T) {
 			t.Fatalf("down CHECK misses %s: %s", bt, def)
 		}
 	}
-	stepMigration(t, connStr, 1)
+	stepMigration(t, connStr, 2)
 }
