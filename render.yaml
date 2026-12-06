@@ -28,7 +28,7 @@ services:
     runtime: go
     plan: starter
     region: frankfurt
-    branch: develop
+    branch: main
     autoDeployTrigger: "off"
     buildCommand: bash scripts/render-build.sh
     preDeployCommand: bash scripts/render-migrate.sh
