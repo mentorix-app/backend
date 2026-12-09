@@ -324,6 +324,9 @@ FROM mentorix.client_workout_completions WHERE id = $1`, got.ID).
 	if len(after.CompletedDays) != 1 || after.CompletedDays[0].DayKey != dayKey {
 		t.Fatalf("completed_days = %v, want [%v]", after.CompletedDays, dayKey)
 	}
+	if d := after.CompletedDays[0]; d.CompletionID != got.ID || !d.CompletedAt.Equal(got.CompletedAt) || d.CompletedAt.Location() != time.UTC {
+		t.Fatalf("completed day = %+v, want completion %v at %v in UTC", d, got.ID, got.CompletedAt)
+	}
 }
 
 func TestClientApp_markDone_secondMarkIsAlreadyCompleted(t *testing.T) {
@@ -538,7 +541,9 @@ func TestClientApp_overHTTP(t *testing.T) {
 			} `json:"weeks"`
 		} `json:"program"`
 		CompletedDays []struct {
-			DayKey uuid.UUID `json:"day_key"`
+			DayKey       uuid.UUID `json:"day_key"`
+			CompletedAt  time.Time `json:"completed_at"`
+			CompletionID uuid.UUID `json:"completion_id"`
 		} `json:"completed_days"`
 	}
 	if err := json.Unmarshal([]byte(body), &view); err != nil {
@@ -561,14 +566,23 @@ func TestClientApp_overHTTP(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("POST completions: %d %s", code, body)
 	}
+	var created struct {
+		ID          uuid.UUID `json:"id"`
+		CompletedAt time.Time `json:"completed_at"`
+	}
+	if err := json.Unmarshal([]byte(body), &created); err != nil {
+		t.Fatalf("decode created: %v; %s", err, body)
+	}
 	if !strings.Contains(body, `"result_text":"heavy day"`) || !strings.Contains(body, `"week_number":1`) || !strings.Contains(body, `"day_number":1`) {
 		t.Fatalf("created body = %s", body)
 	}
 
 	// The checkmark shows and the second mark is refused.
 	code, body = callAs(t, e, f.clientX, http.MethodGet, base+"/program", "")
-	if code != http.StatusOK || !strings.Contains(body, `"completed_days":[{"day_key":"`+dayKey.String()+`"}]`) {
-		t.Fatalf("GET program after mark: %d %s", code, body)
+	wantDay := `"completed_days":[{"day_key":"` + dayKey.String() + `","completed_at":"` +
+		created.CompletedAt.UTC().Format(time.RFC3339Nano) + `","completion_id":"` + created.ID.String() + `"}]`
+	if code != http.StatusOK || !strings.Contains(body, wantDay) {
+		t.Fatalf("GET program after mark: %d %s\nwant a body with %s", code, body, wantDay)
 	}
 	code, body = callAs(t, e, f.clientX, http.MethodPost, base+"/completions", string(payload))
 	if code != http.StatusConflict || !strings.Contains(body, `"code":"workout_already_completed"`) {

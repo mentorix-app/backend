@@ -105,10 +105,12 @@ type ClientProgramExercise struct {
 	DescriptionRu   string    `json:"description_ru"`
 }
 
-// ClientCompletedDay is a day marked done in the current cycle. It is an object so
-// per-day fields can be added later.
+// ClientCompletedDay is a day marked done in the current cycle, with the time of the mark
+// and the id of the completion, which GET /client/completions/{completion_id} reads.
 type ClientCompletedDay struct {
-	DayKey uuid.UUID `json:"day_key"`
+	DayKey       uuid.UUID `json:"day_key"`
+	CompletedAt  time.Time `json:"completed_at"`
+	CompletionID uuid.UUID `json:"completion_id"`
 }
 
 // ClientProgramResponse is the body of GET /client/trainers/{trainer_id}/program.
@@ -143,7 +145,6 @@ type ClientCompletionResponse struct {
 
 // completionLog is the part of workoutcompletion.Service the app endpoints use.
 type completionLog interface {
-	CompletedDayKeys(ctx context.Context, completionCycleID uuid.UUID) (map[uuid.UUID]struct{}, error)
 	CycleCompletions(ctx context.Context, completionCycleID uuid.UUID) ([]workoutcompletion.CycleCompletion, error)
 	CompleteForAssignment(ctx context.Context, in workoutcompletion.CompleteInput) (workoutcompletion.Completion, error)
 }
@@ -165,16 +166,11 @@ func (s *Service) GetClientProgram(ctx context.Context, clientUserID, trainerID 
 		return resp, nil
 	}
 
-	done, err := s.completions.CompletedDayKeys(ctx, assignment.CompletionCycleID)
+	done, err := s.completions.CycleCompletions(ctx, assignment.CompletionCycleID)
 	if err != nil {
 		return ClientProgramResponse{}, err
 	}
-	for key := range done {
-		resp.CompletedDays = append(resp.CompletedDays, ClientCompletedDay{DayKey: key})
-	}
-	sort.Slice(resp.CompletedDays, func(i, j int) bool {
-		return resp.CompletedDays[i].DayKey.String() < resp.CompletedDays[j].DayKey.String()
-	})
+	resp.CompletedDays = completedDays(done)
 
 	resp.Assignment = &ClientProgramAssignment{
 		AssignmentID:      assignment.ID,
@@ -186,6 +182,17 @@ func (s *Service) GetClientProgram(ctx context.Context, clientUserID, trainerID 
 	clientProgram := newClientProgram(detail, clientUserID)
 	resp.Program = &clientProgram
 	return resp, nil
+}
+
+// completedDays turns the marks of a cycle into the app's list: times in UTC, ordered by
+// day_key, never nil.
+func completedDays(done []workoutcompletion.CycleCompletion) []ClientCompletedDay {
+	days := make([]ClientCompletedDay, 0, len(done))
+	for _, c := range done {
+		days = append(days, ClientCompletedDay{DayKey: c.DayKey, CompletedAt: c.CompletedAt.UTC(), CompletionID: c.ID})
+	}
+	sort.Slice(days, func(i, j int) bool { return days[i].DayKey.String() < days[j].DayKey.String() })
+	return days
 }
 
 // CompleteClientDay marks one day of the client's current program done, as the bot

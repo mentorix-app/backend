@@ -26,6 +26,7 @@ Lists only **implemented** features, aligned with code. Plans are added as work 
 | Trainer analytics (client: progress/activity/feed; programs: aggregates, drop-off, week matrix) | [features/trainer-analytics.md](features/trainer-analytics.md) |
 | Client stats page signed from Telegram (`GET /client/analytics`, button «📊 Статистика») | [features/client-analytics.md](features/client-analytics.md) |
 | Client app: program from one trainer, mark a day done, stats by token (`GET /client/trainers/{trainer_id}/program`, `.../completions`, `.../analytics`; source `app`) | [features/client-app.md](features/client-app.md) |
+| Client completion history: marks from all trainers and both sources by date range, one mark by id (`GET /client/completions`, `GET /client/completions/{completion_id}`) | [features/client-app.md](features/client-app.md) |
 | Client day stickers: a personal note per calendar day, list by range, only the author sees it | [features/client-stickers.md](features/client-stickers.md) |
 | Trainer responses to workout results (comment + push to Telegram) | [features/workout-comments.md](features/workout-comments.md) |
 | OpenAPI contract + apicheck | [architecture.md](architecture.md), `api/openapi.yaml` |

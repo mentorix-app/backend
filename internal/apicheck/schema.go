@@ -8,6 +8,7 @@ import (
 	"mentorix-backend/internal/admin"
 	"mentorix-backend/internal/analytics"
 	"mentorix-backend/internal/auth"
+	"mentorix-backend/internal/clientcompletion"
 	"mentorix-backend/internal/clientsticker"
 	"mentorix-backend/internal/exercise"
 	"mentorix-backend/internal/health"
@@ -109,6 +110,10 @@ func schemaBindings() []schemaBinding {
 		{name: "AnalyticsProgramActivity", typ: reflect.TypeOf(analytics.ProgramActivity{})},
 		{name: "ClientCompletionsResponse", typ: reflect.TypeOf(analytics.CompletionsResult{})},
 		{name: "ClientCompletionItem", typ: reflect.TypeOf(analytics.CompletionItem{})},
+		{name: "ClientCompletion", typ: reflect.TypeOf(clientcompletion.Item{})},
+		{name: "ClientCompletionList", typ: reflect.TypeOf(clientcompletion.ListResponse{})},
+		{name: "ClientCompletionTrainerComment", typ: reflect.TypeOf(clientcompletion.TrainerComment{})},
+		{name: "ClientLeaderboardResult", typ: reflect.TypeOf(clientcompletion.LeaderboardResult{})},
 		{name: "ClientSticker", typ: reflect.TypeOf(clientsticker.Sticker{})},
 		{name: "ClientStickerPut", typ: reflect.TypeOf(clientsticker.PutRequest{})},
 		{name: "ClientStickerList", typ: reflect.TypeOf(clientsticker.ListResponse{})},

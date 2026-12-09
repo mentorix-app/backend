@@ -10,6 +10,7 @@ import (
 
 // CycleCompletion is one marked day of a completion cycle.
 type CycleCompletion struct {
+	ID          uuid.UUID
 	DayKey      uuid.UUID
 	CompletedAt time.Time
 }

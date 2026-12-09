@@ -1354,6 +1354,95 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /client/completions:
+    get:
+      tags: [client]
+      summary: List the signed-in client's workout completions
+      description: >
+        The caller's own marks from every trainer, from both sources (the app and the
+        Telegram bot), newest first (`completed_at`, then `completion_id`, descending).
+        `from` is included and `to` is excluded. Both are required, RFC 3339 with a
+        zone, `from` must be before `to`, and the window may be at most 93 days. Only
+        marks of trainers whose link to the caller is active are returned. Times are in
+        UTC; grouping by day is up to the client. The program fields are the snapshot
+        saved with the mark, not the current program. The list is not paged. An empty
+        `items` array means no mark in the window. No role is required.
+      operationId: clientListCompletions
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: >
+            Start of the window, included. RFC 3339 with a zone. In a query string a `+`
+            offset must be written `%2B`; a raw `+` becomes a space and the request is
+            refused with 400.
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          description: >
+            End of the window, excluded. RFC 3339 with a zone. In a query string a `+`
+            offset must be written `%2B`; a raw `+` becomes a space and the request is
+            refused with 400.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: The marks in the window
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientCompletionList"
+        "400":
+          description: >
+            A missing or malformed `from` or `to`, `from` not before `to`, or a window
+            of more than 93 days (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /client/completions/{completion_id}:
+    parameters:
+      - $ref: "#/components/parameters/CompletionId"
+    get:
+      tags: [client]
+      summary: Read one workout completion of the signed-in client
+      description: >
+        The same item as in the list. A mark that is not the caller's, does not exist, or
+        belongs to a trainer whose link to the caller is not active answers `404`.
+      operationId: clientGetCompletion
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The completion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientCompletion"
+        "400":
+          description: '`completion_id` is not a UUID (code `bad_request`)'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No such completion for the caller (code `not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /client/stickers:
     get:
       tags: [client]
@@ -4734,11 +4823,118 @@ components:
 
     ClientCompletedDay:
       type: object
-      required: [day_key]
+      required: [day_key, completed_at, completion_id]
       properties:
         day_key:
           type: string
           format: uuid
+        completed_at:
+          type: string
+          format: date-time
+          description: UTC time of the mark.
+        completion_id:
+          type: string
+          format: uuid
+          description: Read it with `GET /client/completions/{completion_id}`.
+
+    ClientCompletionTrainerComment:
+      type: object
+      required: [text, created_at]
+      properties:
+        text:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    ClientLeaderboardResult:
+      type: object
+      required: [leaderboard_id, title, score_type, score, rank, participants_count, submitted_at]
+      properties:
+        leaderboard_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        score_type:
+          type: string
+        score:
+          type: object
+          description: The score; its keys depend on `score_type`.
+          additionalProperties: true
+        rank:
+          type: integer
+          nullable: true
+        participants_count:
+          type: integer
+        submitted_at:
+          type: string
+          format: date-time
+
+    ClientCompletion:
+      type: object
+      required:
+        [completion_id, completed_at, trainer_id, trainer_display_name, program_id, program_name,
+         program_name_ru, week_number, day_number, day_key, result_text, trainer_comment,
+         is_current_cycle, leaderboard_results]
+      properties:
+        completion_id:
+          type: string
+          format: uuid
+        completed_at:
+          type: string
+          format: date-time
+          description: UTC
+        trainer_id:
+          type: string
+          format: uuid
+          description: trainers.id
+        trainer_display_name:
+          type: string
+          description: Empty when the trainer has no name.
+        program_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Null once the program is deleted; the snapshot names below remain.
+        program_name:
+          type: string
+        program_name_ru:
+          type: string
+        week_number:
+          type: integer
+        day_number:
+          type: integer
+        day_key:
+          type: string
+          format: uuid
+        result_text:
+          type: string
+        trainer_comment:
+          nullable: true
+          description: Null while the trainer has not replied.
+          allOf:
+            - $ref: "#/components/schemas/ClientCompletionTrainerComment"
+        is_current_cycle:
+          type: boolean
+          description: >
+            The mark belongs to the current assignment of that trainer and its day is
+            still in the assigned version.
+        leaderboard_results:
+          type: array
+          description: The caller's Arena results for the day. Always empty until the Arena exists.
+          items:
+            $ref: "#/components/schemas/ClientLeaderboardResult"
+
+    ClientCompletionList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: Newest first. Empty when there is no mark in the window.
+          items:
+            $ref: "#/components/schemas/ClientCompletion"
 
     ClientProgramResponse:
       type: object
