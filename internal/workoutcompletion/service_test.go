@@ -340,7 +340,7 @@ func TestService_CompleteForAssignment_needsAStoreWithTheConditionalInsert(t *te
 
 func TestService_CycleCompletions_passesTheStoreAnswerAndError(t *testing.T) {
 	at := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
-	want := []CycleCompletion{{DayKey: uuid.New(), CompletedAt: at}}
+	want := []CycleCompletion{{ID: uuid.New(), DayKey: uuid.New(), CompletedAt: at}}
 
 	got, err := New(&recordingStore{cycle: want}).CycleCompletions(context.Background(), uuid.New())
 	if err != nil || len(got) != 1 || got[0] != want[0] {

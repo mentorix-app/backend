@@ -1,7 +1,7 @@
 # Client app: program, workout marks, stats
 
 **Status:** implemented  
-**Code:** `internal/trainerclient/` (`client_app.go`, `handlers_client_program.go`), `internal/analytics/handlers.go` (`GetClientTrainerAnalytics`), `internal/workoutcompletion/`
+**Code:** `internal/trainerclient/` (`client_app.go`, `handlers_client_program.go`), `internal/analytics/handlers.go` (`GetClientTrainerAnalytics`), `internal/workoutcompletion/`, `internal/clientcompletion/` (completion history)
 
 ## Purpose
 
@@ -17,7 +17,7 @@ The mobile app does what the Telegram bot does for a client: read the program, m
 | program, completions | `403 client_not_linked` | `422 client_blocked` |
 | analytics | `404 client_not_found` | `404 client_not_found` |
 
-The analytics answer is the signed-link page's, kept the same on purpose.
+The analytics answer is the signed-link page's, kept the same on purpose. The completion history routes name no trainer, so this table does not apply to them ([completion history](#completion-history)).
 
 ## Program
 
@@ -26,7 +26,7 @@ The analytics answer is the signed-link page's, kept the same on purpose.
 - `assignment` has `assignment_id`, `program_id`, `program_version_id`, `completion_cycle_id` and `assigned_at`. `assignment` and `program` are `null` while the trainer has not assigned a program, and `completed_days` is then `[]`.
 - `program` is built for the app, not the trainer's editor view: `program_id`, `name`, `name_ru`, `description`, `description_ru`, `category`, `difficulty`, `preview_image_url` and `weeks`. It has no owner ids, counters or draft state. Weeks, days and blocks are the trainer-side shapes, cut to the blocks this client may see ([program-block-visibility.md](program-block-visibility.md)). In a block, `client_user_ids` is `[]` for a shared block and holds only the caller for a restricted one, so other clients are never named. A note comes as a block with `block_type: note`, its text in `instruction` and `exercises: []`.
 - Each exercise also carries `video_url`, `preview_image_url`, `description` and `description_ru`, read live from the exercise catalog with its names. Each is `""` when the catalog has none; a soft-deleted catalog exercise keeps its values. The two URLs reach the client only as `https` links with a host, no user info and at most 2048 characters; any other stored value is sent as `""`. The trainer API, the bot and the completion snapshot do not carry them.
-- Every day carries `day_key`, the stable id of the day. `completed_days` is a list of `{day_key}` for the days marked done in the current completion cycle, ordered by key; it can name days a newer version no longer has.
+- Every day carries `day_key`, the stable id of the day. `completed_days` is a list of `{day_key, completed_at, completion_id}` for the days marked done in the current completion cycle, ordered by key; it can name days a newer version no longer has. `completed_at` is the UTC time of the mark, and `completion_id` opens that mark with `GET /client/completions/{completion_id}`.
 
 ## Trainers
 
@@ -51,6 +51,23 @@ The analytics answer is the signed-link page's, kept the same on purpose.
 - `result_text` is required, trimmed and at most 1000 characters (counted as characters, not bytes). It may not contain a NUL byte or another C0 control character other than a line break, carriage return or tab: `400` with `result_text contains control characters`. Bad JSON and a missing or zero id are `400` too.
 - The body is limited to 16000 bytes (`413 payload_too_large`), checked after the token.
 - The row has `source = 'app'`; the bot writes `telegram`. The text rules and the snapshot are those of `workoutcompletion.Service` ([workout-completions.md](workout-completions.md)), which the bot uses; the control-character check is the app's alone.
+
+## Completion history
+
+`GET /client/completions?from=&to=` lists the caller's marks from every trainer whose link is active, from both sources: the app and the Telegram bot. Both bounds are required and in RFC 3339 with a zone. `from` is included and `to` is excluded. `from` must be before `to`, and the window may be at most 93 days; otherwise the answer is `400 bad_request`. The list is not paged, and `items` is `[]` when the window holds no mark. Items are newest first by `completed_at`. Times are UTC; grouping by day is left to the client.
+
+Each item has:
+
+- `completion_id`, `completed_at`, `result_text` and the mark's `day_key`.
+- `trainer_id` and `trainer_display_name`.
+- `program_id`, `program_name`, `program_name_ru`, `week_number` and `day_number`. These come from the snapshot saved with the mark, not from the current program. `program_id` is `null` once the program is deleted; the names stay.
+- `trainer_comment`: `{text, created_at}`, or `null` while the trainer has not replied.
+- `is_current_cycle`: `true` when the mark belongs to the completion cycle of the trainer's current assignment and its day is still in the assigned version. A mark from an earlier assignment, or of a day the current version no longer has, is `false`, and so is any mark when the trainer has no active assignment for the caller.
+- `leaderboard_results`: always `[]` until the Arena exists.
+
+`GET /client/completions/{completion_id}` returns one item in the same shape. A mark that is not the caller's, does not exist, or belongs to a trainer whose link is not active answers `404 not_found`. An id that is not a UUID answers `400 bad_request`. A missing or invalid token answers `401`.
+
+Both routes need a bearer token and no role. Because they name no trainer, a caller without an active link gets an empty list, never `403` or `422`, and a blocked link hides that trainer's marks.
 
 ## Stats
 

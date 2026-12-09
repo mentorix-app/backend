@@ -55,7 +55,7 @@ func (s *Store) ListCycleCompletions(ctx context.Context, completionCycleID uuid
 	}
 	out := make([]CycleCompletion, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, CycleCompletion{DayKey: pgconv.FromPGUUID(row.DayKey), CompletedAt: row.CompletedAt.UTC()})
+		out = append(out, CycleCompletion{ID: pgconv.FromPGUUID(row.ID), DayKey: pgconv.FromPGUUID(row.DayKey), CompletedAt: row.CompletedAt.UTC()})
 	}
 	return out, nil
 }

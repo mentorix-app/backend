@@ -80,6 +80,7 @@ func TestClientProgram_success(t *testing.T) {
 	userID, trainerID := uuid.New(), uuid.New()
 	assignmentID, programID, versionID, cycleID, dayKey := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	assignedAt := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
+	completedAt, completionID := time.Date(2026, 10, 3, 17, 30, 0, 0, time.UTC), uuid.New()
 	f := &fakeClientApp{program: ClientProgramResponse{
 		TrainerID:          trainerID,
 		TrainerDisplayName: "Anna",
@@ -87,7 +88,7 @@ func TestClientProgram_success(t *testing.T) {
 			AssignmentID: assignmentID, ProgramID: programID, ProgramVersionID: versionID, CompletionCycleID: cycleID, AssignedAt: assignedAt,
 		},
 		Program:       &ClientProgram{ProgramID: programID, Weeks: []ClientProgramWeek{}},
-		CompletedDays: []ClientCompletedDay{{DayKey: dayKey}},
+		CompletedDays: []ClientCompletedDay{{DayKey: dayKey, CompletedAt: completedAt, CompletionID: completionID}},
 	}}
 
 	rec := doClientApp(clientAppEcho(f), http.MethodGet, "/client/trainers/"+trainerID.String()+"/program", bearerFor(t, userID), "")
@@ -116,7 +117,9 @@ func TestClientProgram_success(t *testing.T) {
 	if !reflect.DeepEqual(got["assignment"], wantAssignment) {
 		t.Fatalf("assignment = %v, want exactly %v", got["assignment"], wantAssignment)
 	}
-	if !reflect.DeepEqual(got["completed_days"], []any{map[string]any{"day_key": dayKey.String()}}) {
+	if !reflect.DeepEqual(got["completed_days"], []any{map[string]any{
+		"day_key": dayKey.String(), "completed_at": "2026-10-03T17:30:00Z", "completion_id": completionID.String(),
+	}}) {
 		t.Fatalf("completed_days = %v", got["completed_days"])
 	}
 }

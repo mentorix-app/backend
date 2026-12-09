@@ -242,6 +242,8 @@ func TestMount_servesTheClientAppRoutesBehindTheToken(t *testing.T) {
 		{http.MethodPost, "/client/trainers/" + trainerID + "/completions", "POST /client/trainers/:trainer_id/completions"},
 		{http.MethodGet, "/client/trainers/" + trainerID + "/analytics", "GET /client/trainers/:trainer_id/analytics"},
 		{http.MethodGet, "/client/stickers?from=2026-12-01&to=2026-12-31", "GET /client/stickers"},
+		{http.MethodGet, "/client/completions?from=2026-12-01T00:00:00Z&to=2026-12-31T00:00:00Z", "GET /client/completions"},
+		{http.MethodGet, "/client/completions/" + trainerID, "GET /client/completions/:completion_id"},
 		{http.MethodPut, "/client/stickers/2026-12-09", "PUT /client/stickers/:date"},
 		{http.MethodDelete, "/client/stickers/2026-12-09", "DELETE /client/stickers/:date"},
 	} {

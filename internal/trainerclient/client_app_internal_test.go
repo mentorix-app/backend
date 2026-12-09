@@ -189,10 +189,6 @@ type fakeCompletions struct {
 	err   error
 }
 
-func (f *fakeCompletions) CompletedDayKeys(context.Context, uuid.UUID) (map[uuid.UUID]struct{}, error) {
-	return nil, nil
-}
-
 func (f *fakeCompletions) CycleCompletions(context.Context, uuid.UUID) ([]workoutcompletion.CycleCompletion, error) {
 	return nil, nil
 }
@@ -312,5 +308,33 @@ func TestMarkDay_mapsTheWriteErrors(t *testing.T) {
 				t.Fatalf("err = %v, want %v", err, tt.want)
 			}
 		})
+	}
+}
+
+// GetClientProgram builds completed_days with completedDays: the id and the time of each
+// mark travel with its day, the time in UTC, the days in day_key order.
+func TestCompletedDays_carryIDAndUTCTimeInDayKeyOrder(t *testing.T) {
+	zone := time.FixedZone("UTC+5", 5*60*60)
+	k1, k2 := uuid.MustParse("00000000-0000-0000-0000-000000000001"), uuid.MustParse("00000000-0000-0000-0000-000000000002")
+	id1, id2 := uuid.New(), uuid.New()
+	at1 := time.Date(2026, 10, 3, 22, 30, 0, 0, zone)
+	at2 := time.Date(2026, 10, 4, 9, 0, 0, 0, zone)
+
+	got := completedDays([]workoutcompletion.CycleCompletion{
+		{ID: id2, DayKey: k2, CompletedAt: at2},
+		{ID: id1, DayKey: k1, CompletedAt: at1},
+	})
+
+	if len(got) != 2 || got[0].DayKey != k1 || got[1].DayKey != k2 {
+		t.Fatalf("days = %+v, want day_key order %v, %v", got, k1, k2)
+	}
+	if got[0].CompletionID != id1 || got[1].CompletionID != id2 {
+		t.Fatalf("completion ids = %v, %v, want %v, %v", got[0].CompletionID, got[1].CompletionID, id1, id2)
+	}
+	if got[0].CompletedAt.Location() != time.UTC || !got[0].CompletedAt.Equal(at1) || got[0].CompletedAt.Hour() != 17 {
+		t.Fatalf("completed_at = %v, want %v in UTC", got[0].CompletedAt, at1.UTC())
+	}
+	if empty := completedDays(nil); empty == nil || len(empty) != 0 {
+		t.Fatalf("no completions = %#v, want an empty non-nil slice", empty)
 	}
 }

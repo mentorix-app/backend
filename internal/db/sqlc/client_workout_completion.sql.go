@@ -47,6 +47,97 @@ func (q *Queries) DeleteClientWorkoutCompletionsByClient(ctx context.Context, cl
 	return result.RowsAffected(), nil
 }
 
+const getClientOwnCompletion = `-- name: GetClientOwnCompletion :one
+SELECT
+  cwc.id,
+  cwc.completed_at,
+  cwc.trainer_id,
+  tu.display_name AS trainer_display_name,
+  cwc.program_id,
+  cwc.program_name,
+  cwc.program_name_ru,
+  cwc.week_number,
+  cwc.day_number,
+  cwc.day_key,
+  cwc.result_text,
+  cm.comment_text AS trainer_comment_text,
+  cm.created_at AS trainer_comment_created_at,
+  COALESCE(
+    cwc.completion_cycle_id = pa.completion_cycle_id
+    AND EXISTS (
+      SELECT 1
+      FROM mentorix.program_version_week_days d
+      WHERE d.program_version_id = pa.program_version_id
+        AND d.day_key = cwc.day_key
+    ),
+    false
+  )::boolean AS is_current_cycle
+FROM mentorix.client_workout_completions cwc
+INNER JOIN mentorix.trainer_clients tc
+  ON tc.trainer_id = cwc.trainer_id
+  AND tc.client_user_id = cwc.client_user_id
+  AND tc.status = 'active'
+INNER JOIN mentorix.trainers t ON t.id = cwc.trainer_id
+INNER JOIN mentorix.users tu ON tu.id = t.user_id
+LEFT JOIN mentorix.client_workout_completion_comments cm
+  ON cm.client_workout_completion_id = cwc.id
+LEFT JOIN mentorix.program_assignments pa
+  ON pa.trainer_id = cwc.trainer_id
+  AND pa.client_user_id = cwc.client_user_id
+  AND pa.status = 'active'
+WHERE cwc.client_user_id = $1::uuid
+  AND cwc.id = $2::uuid
+`
+
+type GetClientOwnCompletionParams struct {
+	ClientUserID pgtype.UUID `json:"client_user_id"`
+	CompletionID pgtype.UUID `json:"completion_id"`
+}
+
+type GetClientOwnCompletionRow struct {
+	ID                      pgtype.UUID        `json:"id"`
+	CompletedAt             time.Time          `json:"completed_at"`
+	TrainerID               pgtype.UUID        `json:"trainer_id"`
+	TrainerDisplayName      string             `json:"trainer_display_name"`
+	ProgramID               pgtype.UUID        `json:"program_id"`
+	ProgramName             string             `json:"program_name"`
+	ProgramNameRu           string             `json:"program_name_ru"`
+	WeekNumber              int32              `json:"week_number"`
+	DayNumber               int32              `json:"day_number"`
+	DayKey                  pgtype.UUID        `json:"day_key"`
+	ResultText              string             `json:"result_text"`
+	TrainerCommentText      *string            `json:"trainer_comment_text"`
+	TrainerCommentCreatedAt pgtype.Timestamptz `json:"trainer_comment_created_at"`
+	IsCurrentCycle          bool               `json:"is_current_cycle"`
+}
+
+// One completion of the client in the same shape; no row when it is not theirs, does not
+// exist or its trainer link is not active.
+// At most one comment per completion (unique on the completion id): no duplicate rows.
+// At most one assignment per (trainer_id, client_user_id); the status predicate only mirrors
+// analytics.sql and is redundant with the one-row rule.
+func (q *Queries) GetClientOwnCompletion(ctx context.Context, arg GetClientOwnCompletionParams) (GetClientOwnCompletionRow, error) {
+	row := q.db.QueryRow(ctx, getClientOwnCompletion, arg.ClientUserID, arg.CompletionID)
+	var i GetClientOwnCompletionRow
+	err := row.Scan(
+		&i.ID,
+		&i.CompletedAt,
+		&i.TrainerID,
+		&i.TrainerDisplayName,
+		&i.ProgramID,
+		&i.ProgramName,
+		&i.ProgramNameRu,
+		&i.WeekNumber,
+		&i.DayNumber,
+		&i.DayKey,
+		&i.ResultText,
+		&i.TrainerCommentText,
+		&i.TrainerCommentCreatedAt,
+		&i.IsCurrentCycle,
+	)
+	return i, err
+}
+
 const insertClientWorkoutCompletion = `-- name: InsertClientWorkoutCompletion :one
 INSERT INTO mentorix.client_workout_completions (
   client_user_id,
@@ -244,6 +335,114 @@ func (q *Queries) InsertClientWorkoutCompletionForAssignment(ctx context.Context
 	return i, err
 }
 
+const listClientOwnCompletions = `-- name: ListClientOwnCompletions :many
+SELECT
+  cwc.id,
+  cwc.completed_at,
+  cwc.trainer_id,
+  tu.display_name AS trainer_display_name,
+  cwc.program_id,
+  cwc.program_name,
+  cwc.program_name_ru,
+  cwc.week_number,
+  cwc.day_number,
+  cwc.day_key,
+  cwc.result_text,
+  cm.comment_text AS trainer_comment_text,
+  cm.created_at AS trainer_comment_created_at,
+  COALESCE(
+    cwc.completion_cycle_id = pa.completion_cycle_id
+    AND EXISTS (
+      SELECT 1
+      FROM mentorix.program_version_week_days d
+      WHERE d.program_version_id = pa.program_version_id
+        AND d.day_key = cwc.day_key
+    ),
+    false
+  )::boolean AS is_current_cycle
+FROM mentorix.client_workout_completions cwc
+INNER JOIN mentorix.trainer_clients tc
+  ON tc.trainer_id = cwc.trainer_id
+  AND tc.client_user_id = cwc.client_user_id
+  AND tc.status = 'active'
+INNER JOIN mentorix.trainers t ON t.id = cwc.trainer_id
+INNER JOIN mentorix.users tu ON tu.id = t.user_id
+LEFT JOIN mentorix.client_workout_completion_comments cm
+  ON cm.client_workout_completion_id = cwc.id
+LEFT JOIN mentorix.program_assignments pa
+  ON pa.trainer_id = cwc.trainer_id
+  AND pa.client_user_id = cwc.client_user_id
+  AND pa.status = 'active'
+WHERE cwc.client_user_id = $1::uuid
+  AND cwc.completed_at >= $2::timestamptz
+  AND cwc.completed_at < $3::timestamptz
+ORDER BY cwc.completed_at DESC, cwc.id DESC
+`
+
+type ListClientOwnCompletionsParams struct {
+	ClientUserID pgtype.UUID `json:"client_user_id"`
+	FromAt       time.Time   `json:"from_at"`
+	ToAt         time.Time   `json:"to_at"`
+}
+
+type ListClientOwnCompletionsRow struct {
+	ID                      pgtype.UUID        `json:"id"`
+	CompletedAt             time.Time          `json:"completed_at"`
+	TrainerID               pgtype.UUID        `json:"trainer_id"`
+	TrainerDisplayName      string             `json:"trainer_display_name"`
+	ProgramID               pgtype.UUID        `json:"program_id"`
+	ProgramName             string             `json:"program_name"`
+	ProgramNameRu           string             `json:"program_name_ru"`
+	WeekNumber              int32              `json:"week_number"`
+	DayNumber               int32              `json:"day_number"`
+	DayKey                  pgtype.UUID        `json:"day_key"`
+	ResultText              string             `json:"result_text"`
+	TrainerCommentText      *string            `json:"trainer_comment_text"`
+	TrainerCommentCreatedAt pgtype.Timestamptz `json:"trainer_comment_created_at"`
+	IsCurrentCycle          bool               `json:"is_current_cycle"`
+}
+
+// The signed-in client's own completions from every trainer whose link is active, newest
+// first. from_at is inclusive, to_at exclusive. is_current_cycle: the mark belongs to the
+// current assignment's cycle and its day is still in the assigned version.
+// At most one comment per completion (unique on the completion id): no duplicate rows.
+// At most one assignment per (trainer_id, client_user_id); the status predicate only mirrors
+// analytics.sql and is redundant with the one-row rule.
+func (q *Queries) ListClientOwnCompletions(ctx context.Context, arg ListClientOwnCompletionsParams) ([]ListClientOwnCompletionsRow, error) {
+	rows, err := q.db.Query(ctx, listClientOwnCompletions, arg.ClientUserID, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListClientOwnCompletionsRow{}
+	for rows.Next() {
+		var i ListClientOwnCompletionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CompletedAt,
+			&i.TrainerID,
+			&i.TrainerDisplayName,
+			&i.ProgramID,
+			&i.ProgramName,
+			&i.ProgramNameRu,
+			&i.WeekNumber,
+			&i.DayNumber,
+			&i.DayKey,
+			&i.ResultText,
+			&i.TrainerCommentText,
+			&i.TrainerCommentCreatedAt,
+			&i.IsCurrentCycle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCompletedDayKeysByCycle = `-- name: ListCompletedDayKeysByCycle :many
 SELECT day_key
 FROM mentorix.client_workout_completions
@@ -271,12 +470,13 @@ func (q *Queries) ListCompletedDayKeysByCycle(ctx context.Context, completionCyc
 }
 
 const listCycleCompletions = `-- name: ListCycleCompletions :many
-SELECT day_key, completed_at
+SELECT id, day_key, completed_at
 FROM mentorix.client_workout_completions
 WHERE completion_cycle_id = $1
 `
 
 type ListCycleCompletionsRow struct {
+	ID          pgtype.UUID `json:"id"`
 	DayKey      pgtype.UUID `json:"day_key"`
 	CompletedAt time.Time   `json:"completed_at"`
 }
@@ -290,7 +490,7 @@ func (q *Queries) ListCycleCompletions(ctx context.Context, completionCycleID pg
 	items := []ListCycleCompletionsRow{}
 	for rows.Next() {
 		var i ListCycleCompletionsRow
-		if err := rows.Scan(&i.DayKey, &i.CompletedAt); err != nil {
+		if err := rows.Scan(&i.ID, &i.DayKey, &i.CompletedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
