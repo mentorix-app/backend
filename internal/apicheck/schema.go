@@ -8,6 +8,7 @@ import (
 	"mentorix-backend/internal/admin"
 	"mentorix-backend/internal/analytics"
 	"mentorix-backend/internal/auth"
+	"mentorix-backend/internal/clientsticker"
 	"mentorix-backend/internal/exercise"
 	"mentorix-backend/internal/health"
 	httpx "mentorix-backend/internal/http"
@@ -102,6 +103,9 @@ func schemaBindings() []schemaBinding {
 		{name: "AnalyticsProgramActivity", typ: reflect.TypeOf(analytics.ProgramActivity{})},
 		{name: "ClientCompletionsResponse", typ: reflect.TypeOf(analytics.CompletionsResult{})},
 		{name: "ClientCompletionItem", typ: reflect.TypeOf(analytics.CompletionItem{})},
+		{name: "ClientSticker", typ: reflect.TypeOf(clientsticker.Sticker{})},
+		{name: "ClientStickerPut", typ: reflect.TypeOf(clientsticker.PutRequest{})},
+		{name: "ClientStickerList", typ: reflect.TypeOf(clientsticker.ListResponse{})},
 		{name: "CompletionComment", typ: reflect.TypeOf(workoutcomment.Comment{})},
 		{name: "GrantPlanRequest", typ: reflect.TypeOf(admin.GrantPlanRequest{})},
 		{name: "CreateCompletionCommentRequest", typ: reflect.TypeOf(workoutcomment.CreateCompletionCommentRequest{})},
@@ -219,6 +223,8 @@ func enumBindings() []enumBinding {
 			string(program.BlockTypeConditioning), string(program.BlockTypeGymnastics), string(program.BlockTypeWeightlifting),
 			string(program.BlockTypeNote),
 		}},
+		{name: "StickerIcon", values: clientsticker.Icons},
+		{name: "StickerColor", values: clientsticker.Colors},
 		{name: "PlanCode", values: []string{
 			string(subscription.PlanFree), string(subscription.PlanAdvance), string(subscription.PlanElite),
 		}},

@@ -13,6 +13,7 @@ import (
 	"mentorix-backend/internal/admin"
 	"mentorix-backend/internal/analytics"
 	"mentorix-backend/internal/auth"
+	"mentorix-backend/internal/clientsticker"
 	"mentorix-backend/internal/config"
 	"mentorix-backend/internal/exercise"
 	"mentorix-backend/internal/health"
@@ -138,6 +139,8 @@ func Mount(e *echo.Echo, d Deps) Result {
 
 	commentSvc := workoutcomment.NewService(pool, workoutcomment.WithCommentNotifier(commentNotifier))
 	workoutcomment.NewHandlers(commentSvc, pool, cfg.JWTSecret).Mount(e)
+
+	clientsticker.NewHandlers(clientsticker.NewService(pool), cfg.JWTSecret).Mount(e)
 
 	return res
 }

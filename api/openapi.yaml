@@ -33,6 +33,7 @@ tags:
   - name: exercises
   - name: programs
   - name: trainer
+  - name: client
   - name: analytics
 
 paths:
@@ -1352,6 +1353,126 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+
+  /client/stickers:
+    get:
+      tags: [client]
+      summary: List the signed-in user's day stickers
+      description: >
+        The caller's own stickers with a date from `from` to `to`, both days included,
+        oldest first. Both query parameters are required, `from` may not be after `to`,
+        and the range may hold at most 93 days. Only the author sees a sticker; no
+        role is required. An empty `items` array means no sticker in the range.
+      operationId: clientListStickers
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: First day of the range, YYYY-MM-DD.
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          description: Last day of the range, YYYY-MM-DD.
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: The stickers in the range
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientStickerList"
+        "400":
+          description: >
+            A missing or malformed `from` or `to`, `from` after `to`, or a range of more
+            than 93 days (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /client/stickers/{date}:
+    parameters:
+      - $ref: "#/components/parameters/StickerDate"
+    put:
+      tags: [client]
+      summary: Set the sticker of a day
+      description: >
+        Creates the caller's sticker for the day or replaces the one that is there, so
+        repeating a call changes nothing. `created_at` stays from the first write.
+        The day may be in the past without limit and at most 366 days ahead of the
+        caller's own date (the server accepts 367 days ahead of its UTC date). `icon` and
+        `color` must be one of the listed values. `text` is trimmed, then must hold 1
+        to 200 characters (code points, so an emoji counts as one), may not contain
+        control characters other than line breaks and tabs or invisible direction marks,
+        and must show at least one visible character. Only the author sees the sticker;
+        no role is required. The body is limited to 16000 bytes.
+      operationId: clientPutSticker
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientStickerPut"
+      responses:
+        "200":
+          description: The sticker as stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientSticker"
+        "400":
+          description: >
+            Invalid JSON, a malformed date, a date too far ahead, an unknown `icon` or
+            `color`, or an empty, too long or control-character `text` (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The signed-in account no longer exists (code `user_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The body is over 16000 bytes (code `payload_too_large`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [client]
+      summary: Remove the sticker of a day
+      description: >
+        Removes the caller's sticker for the day. A day with no sticker answers `204`
+        too, so repeating the call is safe. Only a malformed date is refused.
+      operationId: clientDeleteSticker
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: The day has no sticker now
+        "400":
+          description: The date is not a calendar date as YYYY-MM-DD (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /client/trainers:
     get:
@@ -2772,6 +2893,15 @@ components:
       schema:
         type: string
         format: uuid
+
+    StickerDate:
+      name: date
+      in: path
+      required: true
+      description: Calendar day of the sticker, YYYY-MM-DD.
+      schema:
+        type: string
+        format: date
 
     CompletionId:
       name: completion_id
@@ -4263,6 +4393,59 @@ components:
           description: Newest link first. Empty when the caller has no active trainer link.
           items:
             $ref: "#/components/schemas/ClientTrainer"
+
+    StickerIcon:
+      type: string
+      enum: [run, swim, football, yoga, bike, gym, hike, birthday, weight, sleep, target, sparkles]
+
+    StickerColor:
+      type: string
+      enum: [yellow, lime, sky, pink, violet]
+
+    ClientSticker:
+      type: object
+      required: [date, icon, color, text, created_at, modified_at]
+      properties:
+        date:
+          type: string
+          format: date
+        icon:
+          $ref: "#/components/schemas/StickerIcon"
+        color:
+          $ref: "#/components/schemas/StickerColor"
+        text:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Trimmed text, 1 to 200 characters.
+        created_at:
+          type: string
+          format: date-time
+        modified_at:
+          type: string
+          format: date-time
+
+    ClientStickerPut:
+      type: object
+      required: [icon, color, text]
+      properties:
+        icon:
+          $ref: "#/components/schemas/StickerIcon"
+        color:
+          $ref: "#/components/schemas/StickerColor"
+        text:
+          type: string
+          description: Trimmed by the server, then 1 to 200 characters.
+
+    ClientStickerList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: Oldest day first. Empty when there is no sticker in the range.
+          items:
+            $ref: "#/components/schemas/ClientSticker"
 
     ClientProgramAssignment:
       type: object

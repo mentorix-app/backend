@@ -174,6 +174,7 @@ func TestAccountDeletion_clientTrainerWithoutTrainerDataIsDeletedWithItsClientDa
 		"client_workout_completions":         -2,
 		"client_workout_completion_comments": -1,
 		"program_block_clients":              -1,
+		"client_day_stickers":                -1,
 		"trainer_invites":                    -1,
 	})
 	if got := rowsFingerprint(t, pool, "client_workout_completions", "client_user_id", neighbour); got != neighbourBefore {

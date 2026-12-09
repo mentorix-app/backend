@@ -16,7 +16,7 @@ No table of its own and no migration. One transaction deletes the rows of a sing
 3. `program_assignments`, then
 4. `client_workout_completions`, which cascade `client_workout_completion_comments` (the trainer's replies). The order is the one a trainer's removal of an assignment takes (the foreign key action clears the completions' link), so the two transactions never lock the rows the other way round.
 5. `trainer_invites` the client consumed. A consumed invite cannot lose its `consumed_by` (`trainer_invites_consumed_check` needs both columns set or both null), so the foreign key's `SET NULL` would be refused. Consumed invites are purged after 7 days anyway.
-6. `users`, which cascade `auth_identities`, `user_roles`, `auth_refresh_sessions`, `user_link_codes`, `trainer_clients` and `program_block_clients`, and `trainers`, which cascades the trainer's own `trainer_invites` (active and consumed) and admin-granted `trainer_plan_entitlements`.
+6. `users`, which cascade `auth_identities`, `user_roles`, `auth_refresh_sessions`, `user_link_codes`, `trainer_clients`, `program_block_clients` and `client_day_stickers`, and `trainers`, which cascades the trainer's own `trainer_invites` (active and consumed) and admin-granted `trainer_plan_entitlements`.
 
 The programs, versions and exercises of other trainers, and every other client, are not touched. Deleting an account does not run the program version cleanup, see [garbage-cleanup.md](garbage-cleanup.md).
 

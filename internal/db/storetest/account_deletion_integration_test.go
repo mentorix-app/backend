@@ -82,7 +82,7 @@ type clientData struct {
 
 // seedClientData gives client a link to the trainer of base, an assignment, two
 // workout completions with a trainer comment on the first, a block visibility rule,
-// a refresh session, a link code and a consumed invite. tag must differ between calls.
+// a day sticker, a refresh session, a link code and a consumed invite. tag must differ between calls.
 func seedClientData(t *testing.T, pool *pgxpool.Pool, base deletionBase, client uuid.UUID, tag string) clientData {
 	t.Helper()
 	ctx := context.Background()
@@ -138,6 +138,13 @@ VALUES ($1, $2, $3, $4)`, base.programID, base.blockKey, client, base.trainerUse
 	exec("consumed invite", `
 INSERT INTO mentorix.trainer_invites (trainer_id, token, expires_at, consumed_at, consumed_by)
 VALUES ($1, $2, now() + interval '1 day', now(), $3)`, base.trainerID, token, client)
+
+	// One sticker per call; the date follows the stickers the client already has, so a second
+	// call for the same client does not hit the primary key.
+	exec("day sticker", `
+INSERT INTO mentorix.client_day_stickers (user_id, sticker_date, icon, color, text)
+SELECT $1::uuid, DATE '2026-01-01' + count(*)::int, 'run', 'sky', 'five km'
+FROM mentorix.client_day_stickers WHERE user_id = $1::uuid`, client)
 
 	return clientData{commentID: commentID, inviteToken: token}
 }
@@ -278,6 +285,7 @@ func TestAccountDeletion_removesTheClientAndLeavesEverythingElse(t *testing.T) {
 		"auth_identities.user_id", "user_roles.user_id", "auth_refresh_sessions.user_id", "user_link_codes.user_id",
 		"trainer_clients.client_user_id", "program_block_clients.client_user_id", "program_assignments.client_user_id",
 		"client_workout_completions.client_user_id", "trainer_invites.consumed_by",
+		"client_day_stickers.user_id",
 	} {
 		if before[key] == 0 {
 			t.Fatalf("the fixture holds no %s row for the client, so the test would prove nothing: %v", key, before)
@@ -324,6 +332,7 @@ func TestAccountDeletion_removesTheClientAndLeavesEverythingElse(t *testing.T) {
 		"client_workout_completions":         -4,
 		"client_workout_completion_comments": -2,
 		"program_block_clients":              -2,
+		"client_day_stickers":                -2,
 		"trainer_invites":                    -2,
 	})
 	if got := rowsFingerprint(t, pool, "client_workout_completions", "client_user_id", neighbour); got != completionsBefore {
