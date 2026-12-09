@@ -27,6 +27,16 @@ type MentorixAuthRefreshSession struct {
 	CreatedAt time.Time          `json:"created_at"`
 }
 
+type MentorixClientDaySticker struct {
+	UserID      pgtype.UUID `json:"user_id"`
+	StickerDate pgtype.Date `json:"sticker_date"`
+	Icon        string      `json:"icon"`
+	Color       string      `json:"color"`
+	Text        string      `json:"text"`
+	CreatedAt   time.Time   `json:"created_at"`
+	ModifiedAt  time.Time   `json:"modified_at"`
+}
+
 type MentorixClientWorkoutCompletion struct {
 	ID                  pgtype.UUID `json:"id"`
 	ClientUserID        pgtype.UUID `json:"client_user_id"`

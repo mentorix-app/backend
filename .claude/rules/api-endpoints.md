@@ -19,6 +19,7 @@ Shared auth DTOs: [internal/auth/apitypes.go](../../internal/auth/apitypes.go).
 | Segments | kebab-case | `publish-update`, `program-assignment` |
 | Resources | plural nouns | `/programs`, `/weeks`, `/blocks` |
 | Path params | `{name}_id` in OpenAPI; Echo `:name_id` | `week_id`, `block_id`, `item_id` |
+| Date path param | `{date}` (`YYYY-MM-DD`) in OpenAPI; Echo `:date`. Only where the date itself identifies the row | `/client/stickers/{date}` |
 | Root resource | `:id` on mount group | `/programs/:id` |
 | No trailing slash | `/programs` not `/programs/` | |
 

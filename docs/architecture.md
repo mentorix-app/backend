@@ -16,7 +16,7 @@
 | Deployment | Render Blueprint ([`render.yaml`](../render.yaml)): stage from `main`; CI-gated Deploy Hook |
 | Logs | `log/slog`, request ID |
 
-Migrations: version **37**, checked by `./scripts/migrate-check.sh`.
+Migrations: version **38**, checked by `./scripts/migrate-check.sh`.
 
 ## Layout
 
