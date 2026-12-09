@@ -269,3 +269,34 @@ func (q *Queries) ListCompletedDayKeysByCycle(ctx context.Context, completionCyc
 	}
 	return items, nil
 }
+
+const listCycleCompletions = `-- name: ListCycleCompletions :many
+SELECT day_key, completed_at
+FROM mentorix.client_workout_completions
+WHERE completion_cycle_id = $1
+`
+
+type ListCycleCompletionsRow struct {
+	DayKey      pgtype.UUID `json:"day_key"`
+	CompletedAt time.Time   `json:"completed_at"`
+}
+
+func (q *Queries) ListCycleCompletions(ctx context.Context, completionCycleID pgtype.UUID) ([]ListCycleCompletionsRow, error) {
+	rows, err := q.db.Query(ctx, listCycleCompletions, completionCycleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCycleCompletionsRow{}
+	for rows.Next() {
+		var i ListCycleCompletionsRow
+		if err := rows.Scan(&i.DayKey, &i.CompletedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

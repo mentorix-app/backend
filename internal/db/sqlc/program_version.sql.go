@@ -510,7 +510,11 @@ SELECT
   pde.instruction,
   pde.created_at,
   COALESCE(e.name, '')::text AS exercise_name,
-  COALESCE(e.name_ru, '')::text AS exercise_name_ru
+  COALESCE(e.name_ru, '')::text AS exercise_name_ru,
+  COALESCE(e.video_url, '')::text AS video_url,
+  COALESCE(e.preview_image_url, '')::text AS preview_image_url,
+  COALESCE(e.description, '')::text AS description,
+  COALESCE(e.description_ru, '')::text AS description_ru
 FROM mentorix.program_version_week_day_block_exercises pde
 JOIN mentorix.program_version_week_day_blocks pvb ON pvb.id = pde.program_version_week_day_block_id
 JOIN mentorix.program_version_week_days pd ON pd.id = pvb.program_version_week_day_id
@@ -530,6 +534,10 @@ type ListProgramVersionDayExercisesWithNamesByVersionIDRow struct {
 	CreatedAt                    time.Time   `json:"created_at"`
 	ExerciseName                 string      `json:"exercise_name"`
 	ExerciseNameRu               string      `json:"exercise_name_ru"`
+	VideoUrl                     string      `json:"video_url"`
+	PreviewImageUrl              string      `json:"preview_image_url"`
+	Description                  string      `json:"description"`
+	DescriptionRu                string      `json:"description_ru"`
 }
 
 func (q *Queries) ListProgramVersionDayExercisesWithNamesByVersionID(ctx context.Context, programVersionID pgtype.UUID) ([]ListProgramVersionDayExercisesWithNamesByVersionIDRow, error) {
@@ -552,6 +560,10 @@ func (q *Queries) ListProgramVersionDayExercisesWithNamesByVersionID(ctx context
 			&i.CreatedAt,
 			&i.ExerciseName,
 			&i.ExerciseNameRu,
+			&i.VideoUrl,
+			&i.PreviewImageUrl,
+			&i.Description,
+			&i.DescriptionRu,
 		); err != nil {
 			return nil, err
 		}

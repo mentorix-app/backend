@@ -74,11 +74,83 @@ func TestClientListTrainers_success(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][]map[string]any{"items": {
-		{"trainer_id": first.TrainerID.String(), "trainer_display_name": "Anna", "linked_at": "2026-10-11T09:30:00Z"},
-		{"trainer_id": second.TrainerID.String(), "trainer_display_name": "Boris", "linked_at": "2026-09-01T18:00:00Z"},
+		{"trainer_id": first.TrainerID.String(), "trainer_display_name": "Anna", "linked_at": "2026-10-11T09:30:00Z", "avatar_url": "", "program_summary": nil},
+		{"trainer_id": second.TrainerID.String(), "trainer_display_name": "Boris", "linked_at": "2026-09-01T18:00:00Z", "avatar_url": "", "program_summary": nil},
 	}}
 	if !reflect.DeepEqual(raw, want) {
 		t.Fatalf("body = %v, want exactly %v", raw, want)
+	}
+}
+
+func TestClientListTrainers_writesTheAvatarAndTheProgramSummary(t *testing.T) {
+	programID, dayKey := uuid.New(), uuid.New()
+	last := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
+	item := ClientTrainer{
+		TrainerID:          uuid.New(),
+		TrainerDisplayName: "Anna",
+		LinkedAt:           time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC),
+		AvatarURL:          "/trainer/clients/u/avatar?exp=1&sig=abc",
+		ProgramSummary: &ClientTrainerProgramSummary{
+			ProgramID: programID, Name: "Strength", NameRu: "Сила",
+			TotalTrainingDays: 12, CompletedDays: 5,
+			NextDay:         &ClientTrainerNextDay{WeekNumber: 2, DayNumber: 3, DayKey: dayKey},
+			LastCompletedAt: &last,
+		},
+	}
+	f := &fakeTrainerLister{items: []ClientTrainer{item}}
+
+	rec := getClientTrainersAt(clientTrainersEcho(f), "/client/trainers", bearerFor(t, uuid.New()))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+	var raw map[string][]map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"program_id": programID.String(), "name": "Strength", "name_ru": "Сила",
+		"total_training_days": float64(12), "completed_days": float64(5),
+		"next_day":             map[string]any{"week_number": float64(2), "day_number": float64(3), "day_key": dayKey.String()},
+		"last_completed_at":    "2026-11-03T10:00:00Z",
+		"has_leaderboard_next": false,
+	}
+	got := raw["items"][0]
+	if got["avatar_url"] != item.AvatarURL {
+		t.Errorf("avatar_url = %v, want %q", got["avatar_url"], item.AvatarURL)
+	}
+	if !reflect.DeepEqual(got["program_summary"], want) {
+		t.Fatalf("program_summary = %v, want %v", got["program_summary"], want)
+	}
+}
+
+func TestClientListTrainers_aSummaryWithoutNextDayWritesNulls(t *testing.T) {
+	item := ClientTrainer{
+		TrainerID: uuid.New(), LinkedAt: time.Date(2026, 10, 11, 9, 30, 0, 0, time.UTC),
+		ProgramSummary: &ClientTrainerProgramSummary{ProgramID: uuid.New()},
+	}
+	f := &fakeTrainerLister{items: []ClientTrainer{item}}
+
+	rec := getClientTrainersAt(clientTrainersEcho(f), "/client/trainers", bearerFor(t, uuid.New()))
+
+	var raw map[string][]map[string]any
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	summary, ok := raw["items"][0]["program_summary"].(map[string]any)
+	if !ok {
+		t.Fatalf("program_summary = %v, want an object", raw["items"][0]["program_summary"])
+	}
+	for _, key := range []string{"next_day", "last_completed_at"} {
+		if v, ok := summary[key]; !ok || v != nil {
+			t.Errorf("%s = %v (present %v), want null", key, v, ok)
+		}
+	}
+	if v, ok := summary["has_leaderboard_next"]; !ok || v != false {
+		t.Errorf("has_leaderboard_next = %v, want false", v)
 	}
 }
 

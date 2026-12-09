@@ -86,6 +86,13 @@ type ClientTrainer struct {
 	TrainerID          uuid.UUID `json:"trainer_id"`
 	TrainerDisplayName string    `json:"trainer_display_name"`
 	LinkedAt           time.Time `json:"linked_at"`
+	// AvatarURL is the signed relative URL of the trainer's photo, empty without one.
+	AvatarURL string `json:"avatar_url"`
+	// ProgramSummary is null while the trainer has no active assignment for the client.
+	ProgramSummary *ClientTrainerProgramSummary `json:"program_summary"`
+
+	trainerUserID  uuid.UUID
+	avatarFilePath string
 }
 
 // ClientTrainerList is the body of GET /client/trainers, newest link first.

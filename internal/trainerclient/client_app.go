@@ -3,7 +3,9 @@ package trainerclient
 import (
 	"context"
 	"errors"
+	"net/url"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -43,7 +45,64 @@ type ClientProgram struct {
 	Category        *program.Category   `json:"category"`
 	Difficulty      *program.Difficulty `json:"difficulty"`
 	PreviewImageURL string              `json:"preview_image_url"`
-	Weeks           []program.Week      `json:"weeks"`
+	Weeks           []ClientProgramWeek `json:"weeks"`
+}
+
+// ClientProgramWeek is program.Week as the app reads it.
+type ClientProgramWeek struct {
+	ID         uuid.UUID          `json:"id"`
+	WeekNumber int                `json:"week_number"`
+	SortOrder  int                `json:"sort_order"`
+	Days       []ClientProgramDay `json:"days"`
+	CreatedAt  time.Time          `json:"created_at"`
+}
+
+// ClientProgramDay is program.Day as the app reads it.
+type ClientProgramDay struct {
+	ID        uuid.UUID            `json:"id"`
+	DayKey    uuid.UUID            `json:"day_key"`
+	DayNumber int                  `json:"day_number"`
+	SortOrder int                  `json:"sort_order"`
+	Blocks    []ClientProgramBlock `json:"blocks"`
+	CreatedAt time.Time            `json:"created_at"`
+}
+
+// ClientProgramBlock is program.DayBlock as the app reads it.
+type ClientProgramBlock struct {
+	ID uuid.UUID `json:"id"`
+	// BlockKey is the stable id of the block, kept for server-side callers; it is not
+	// serialized, as in program.DayBlock.
+	BlockKey      uuid.UUID               `json:"-"`
+	BlockType     program.BlockType       `json:"block_type"`
+	Instruction   string                  `json:"instruction"`
+	SortOrder     int                     `json:"sort_order"`
+	ClientUserIDs []uuid.UUID             `json:"client_user_ids"`
+	Exercises     []ClientProgramExercise `json:"exercises"`
+	CreatedAt     time.Time               `json:"created_at"`
+	Rounds        *int                    `json:"rounds"`
+	DurationSec   *int                    `json:"duration_sec"`
+	TimeCapSec    *int                    `json:"time_cap_sec"`
+	WorkSec       *int                    `json:"work_sec"`
+	RestSec       *int                    `json:"rest_sec"`
+}
+
+// ClientProgramExercise is program.DayExercise plus the catalog media of the exercise.
+// The media strings are empty when the catalog has none. The trainer API, the bot and
+// the completion snapshot keep using program.DayExercise without them.
+type ClientProgramExercise struct {
+	ID              uuid.UUID `json:"id"`
+	ExerciseID      uuid.UUID `json:"exercise_id"`
+	ExerciseName    string    `json:"exercise_name"`
+	ExerciseNameRu  string    `json:"exercise_name_ru"`
+	SortOrder       int       `json:"sort_order"`
+	Sets            *string   `json:"sets,omitempty"`
+	Reps            *string   `json:"reps,omitempty"`
+	Instruction     string    `json:"instruction"`
+	CreatedAt       time.Time `json:"created_at"`
+	VideoURL        string    `json:"video_url"` // https only, else ""
+	PreviewImageURL string    `json:"preview_image_url"`
+	Description     string    `json:"description"`
+	DescriptionRu   string    `json:"description_ru"`
 }
 
 // ClientCompletedDay is a day marked done in the current cycle. It is an object so
@@ -85,6 +144,7 @@ type ClientCompletionResponse struct {
 // completionLog is the part of workoutcompletion.Service the app endpoints use.
 type completionLog interface {
 	CompletedDayKeys(ctx context.Context, completionCycleID uuid.UUID) (map[uuid.UUID]struct{}, error)
+	CycleCompletions(ctx context.Context, completionCycleID uuid.UUID) ([]workoutcompletion.CycleCompletion, error)
 	CompleteForAssignment(ctx context.Context, in workoutcompletion.CompleteInput) (workoutcompletion.Completion, error)
 }
 
@@ -219,8 +279,59 @@ func newClientProgram(d program.Detail, clientUserID uuid.UUID) ClientProgram {
 		Category:        d.Category,
 		Difficulty:      d.Difficulty,
 		PreviewImageURL: d.PreviewImageURL,
-		Weeks:           hideOtherClients(d, clientUserID).Weeks,
+		Weeks:           newClientWeeks(hideOtherClients(d, clientUserID).Weeks),
 	}
+}
+
+// maxMediaURLLen bounds the media URLs the app receives.
+const maxMediaURLLen = 2048
+
+// safeMediaURL returns the trimmed URL when it is an https URL with a host, no
+// user info and at most maxMediaURLLen bytes, and "" otherwise. The catalog does not
+// validate these fields at write time, and every linked client receives them.
+func safeMediaURL(raw string) string {
+	v := strings.TrimSpace(raw)
+	if v == "" || len(v) > maxMediaURLLen {
+		return ""
+	}
+	u, err := url.Parse(v)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return v
+}
+
+// newClientWeeks maps the shared program tree into the app's types.
+func newClientWeeks(weeks []program.Week) []ClientProgramWeek {
+	out := make([]ClientProgramWeek, 0, len(weeks))
+	for _, w := range weeks {
+		days := make([]ClientProgramDay, 0, len(w.Days))
+		for _, d := range w.Days {
+			blocks := make([]ClientProgramBlock, 0, len(d.Blocks))
+			for _, b := range d.Blocks {
+				exercises := make([]ClientProgramExercise, 0, len(b.Exercises))
+				for _, e := range b.Exercises {
+					exercises = append(exercises, ClientProgramExercise{
+						ID: e.ID, ExerciseID: e.ExerciseID, ExerciseName: e.ExerciseName, ExerciseNameRu: e.ExerciseNameRu,
+						SortOrder: e.SortOrder, Sets: e.Sets, Reps: e.Reps, Instruction: e.Instruction, CreatedAt: e.CreatedAt,
+						VideoURL: safeMediaURL(e.VideoURL), PreviewImageURL: safeMediaURL(e.PreviewImageURL), Description: e.Description, DescriptionRu: e.DescriptionRu,
+					})
+				}
+				blocks = append(blocks, ClientProgramBlock{
+					ID: b.ID, BlockKey: b.BlockKey, BlockType: b.BlockType, Instruction: b.Instruction, SortOrder: b.SortOrder,
+					ClientUserIDs: b.ClientUserIDs, Exercises: exercises, CreatedAt: b.CreatedAt,
+					Rounds: b.Rounds, DurationSec: b.DurationSec, TimeCapSec: b.TimeCapSec, WorkSec: b.WorkSec, RestSec: b.RestSec,
+				})
+			}
+			days = append(days, ClientProgramDay{
+				ID: d.ID, DayKey: d.DayKey, DayNumber: d.DayNumber, SortOrder: d.SortOrder, Blocks: blocks, CreatedAt: d.CreatedAt,
+			})
+		}
+		out = append(out, ClientProgramWeek{
+			ID: w.ID, WeekNumber: w.WeekNumber, SortOrder: w.SortOrder, Days: days, CreatedAt: w.CreatedAt,
+		})
+	}
+	return out
 }
 
 // findWorkoutDay finds the day with the key among the days the client sees. A day

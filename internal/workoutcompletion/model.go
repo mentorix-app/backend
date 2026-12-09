@@ -8,6 +8,12 @@ import (
 	"mentorix-backend/internal/program"
 )
 
+// CycleCompletion is one marked day of a completion cycle.
+type CycleCompletion struct {
+	DayKey      uuid.UUID
+	CompletedAt time.Time
+}
+
 type Completion struct {
 	ID                  uuid.UUID  `json:"id"`
 	ClientUserID        uuid.UUID  `json:"client_user_id"`

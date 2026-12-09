@@ -258,6 +258,8 @@ func (s *Store) ListClientTrainers(ctx context.Context, clientUserID uuid.UUID) 
 			TrainerID:          pgconv.FromPGUUID(row.TrainerID),
 			TrainerDisplayName: row.TrainerDisplayName,
 			LinkedAt:           row.CreatedAt.UTC(),
+			trainerUserID:      pgconv.FromPGUUID(row.TrainerUserID),
+			avatarFilePath:     row.AvatarFilePath,
 		})
 	}
 	return out, nil

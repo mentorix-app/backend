@@ -90,6 +90,11 @@ SELECT day_key
 FROM mentorix.client_workout_completions
 WHERE completion_cycle_id = $1;
 
+-- name: ListCycleCompletions :many
+SELECT day_key, completed_at
+FROM mentorix.client_workout_completions
+WHERE completion_cycle_id = $1;
+
 -- name: DeleteClientWorkoutCompletionsByClient :execrows
 -- The trainer's comments on the deleted completions go with them (ON DELETE CASCADE).
 DELETE FROM mentorix.client_workout_completions

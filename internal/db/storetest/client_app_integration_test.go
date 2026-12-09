@@ -1038,3 +1038,85 @@ func TestClientApp_conditionalInsert_refusesABlockedLink(t *testing.T) {
 		t.Fatalf("rows = %d, want none", n)
 	}
 }
+
+func firstExercise(t *testing.T, v trainerclient.ClientProgramResponse) trainerclient.ClientProgramExercise {
+	t.Helper()
+	for _, b := range v.Program.Weeks[0].Days[0].Blocks {
+		if len(b.Exercises) > 0 {
+			return b.Exercises[0]
+		}
+	}
+	t.Fatalf("no exercise in day 1: %+v", v.Program.Weeks[0].Days[0])
+	return trainerclient.ClientProgramExercise{}
+}
+
+// The app reads the catalog media live, like the exercise names: an edit of the
+// catalog row shows without a new publish, and a soft-deleted row still answers.
+func TestClientApp_programView_exercisesCarryTheLiveCatalogFields(t *testing.T) {
+	f := newAppFixture(t, "ca-media")
+	ctx := context.Background()
+	exerciseID := firstExercise(t, f.view(t, f.clientX)).ExerciseID
+
+	bare := firstExercise(t, f.view(t, f.clientX))
+	if bare.VideoURL != "" || bare.PreviewImageURL != "" || bare.Description != "" || bare.DescriptionRu != "" {
+		t.Fatalf("an exercise without media = %+v, want empty strings", bare)
+	}
+
+	if _, err := f.env.pool.Exec(ctx, `
+UPDATE mentorix.exercises
+SET video_url = 'https://v.example/squat.mp4', preview_image_url = 'https://p.example/squat.jpg',
+    description = 'Bar on the back', description_ru = 'Штанга на спине'
+WHERE id = $1`, exerciseID); err != nil {
+		t.Fatalf("update catalog: %v", err)
+	}
+	for _, step := range []string{"live", "soft-deleted"} {
+		if step == "soft-deleted" {
+			if _, err := f.env.pool.Exec(ctx, `UPDATE mentorix.exercises SET deleted_at = now() WHERE id = $1`, exerciseID); err != nil {
+				t.Fatalf("soft delete: %v", err)
+			}
+		}
+		got := firstExercise(t, f.view(t, f.clientX))
+		if got.VideoURL != "https://v.example/squat.mp4" || got.PreviewImageURL != "https://p.example/squat.jpg" ||
+			got.Description != "Bar on the back" || got.DescriptionRu != "Штанга на спине" {
+			t.Fatalf("%s: exercise = %+v, want the catalog values", step, got)
+		}
+	}
+}
+
+// The completion snapshot and the trainer's view of the same version stay as they were:
+// the catalog media is for the app only.
+func TestClientApp_catalogMediaDoesNotReachSnapshotsOrTheTrainerDetail(t *testing.T) {
+	f := newAppFixture(t, "ca-media-iso")
+	ctx := context.Background()
+	exerciseID := firstExercise(t, f.view(t, f.clientX)).ExerciseID
+	if _, err := f.env.pool.Exec(ctx, `
+UPDATE mentorix.exercises SET video_url = 'https://v.example/x.mp4', description = 'MEDIA-DESC' WHERE id = $1`, exerciseID); err != nil {
+		t.Fatalf("update catalog: %v", err)
+	}
+	v := f.view(t, f.clientX)
+	got, err := f.env.svc.CompleteClientDay(ctx, f.clientX, f.trainerID, requestFor(v, firstDayKey(t, v), "ok"))
+	if err != nil {
+		t.Fatalf("mark: %v", err)
+	}
+	var snapshot string
+	if err := f.env.pool.QueryRow(ctx, `SELECT day_snapshot::text FROM mentorix.client_workout_completions WHERE id = $1`, got.ID).Scan(&snapshot); err != nil {
+		t.Fatalf("read snapshot: %v", err)
+	}
+	if strings.Contains(snapshot, "MEDIA-DESC") || strings.Contains(snapshot, "video") {
+		t.Fatalf("snapshot = %s, want no catalog media", snapshot)
+	}
+
+	detail, err := program.NewStore(f.env.pool).GetVersionDetail(ctx, v.Assignment.ProgramVersionID)
+	if err != nil {
+		t.Fatalf("GetVersionDetail: %v", err)
+	}
+	raw, err := json.Marshal(detail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"video_url", "MEDIA-DESC", `"description":"MEDIA`} {
+		if strings.Contains(string(raw), key) {
+			t.Fatalf("trainer detail JSON contains %q", key)
+		}
+	}
+}

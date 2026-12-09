@@ -47,6 +47,19 @@ func (s *Store) ListCompletedDayKeys(ctx context.Context, completionCycleID uuid
 	return out, nil
 }
 
+// ListCycleCompletions returns when each day of the cycle was marked.
+func (s *Store) ListCycleCompletions(ctx context.Context, completionCycleID uuid.UUID) ([]CycleCompletion, error) {
+	rows, err := s.q.ListCycleCompletions(ctx, pgconv.ToPGUUID(completionCycleID))
+	if err != nil {
+		return nil, fmt.Errorf("list cycle completions: %w", err)
+	}
+	out := make([]CycleCompletion, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, CycleCompletion{DayKey: pgconv.FromPGUUID(row.DayKey), CompletedAt: row.CompletedAt.UTC()})
+	}
+	return out, nil
+}
+
 func (s *Store) Insert(ctx context.Context, c Completion) (Completion, error) {
 	row, err := s.q.InsertClientWorkoutCompletion(ctx, sqlc.InsertClientWorkoutCompletionParams{
 		ClientUserID:        pgconv.ToPGUUID(c.ClientUserID),

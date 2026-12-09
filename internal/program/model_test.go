@@ -1,7 +1,10 @@
 package program
 
 import (
+	"encoding/json"
 	"errors"
+	"reflect"
+	"sort"
 	"testing"
 
 	"github.com/google/uuid"
@@ -117,5 +120,33 @@ func TestBlockPatchInput_Validate_rejectsSingle(t *testing.T) {
 	emom := BlockTypeEMOM
 	if err := (BlockPatchInput{BlockType: &emom}).Validate(); err != nil {
 		t.Fatalf("BlockPatchInput.Validate() error = %v, want nil for group type", err)
+	}
+}
+
+// The trainer API, the bot and the completion snapshot serialize DayExercise. The
+// catalog fields the client app reads (video, picture, descriptions) must never
+// reach that output.
+func TestDayExercise_trainerSideJSONKeysAreUnchanged(t *testing.T) {
+	sets := "3"
+	raw, err := json.Marshal(DayExercise{
+		ID: uuid.New(), ExerciseID: uuid.New(), ExerciseName: "Squat", ExerciseNameRu: "Присед",
+		SortOrder: 1, Sets: &sets, Instruction: "slow",
+		VideoURL: "https://v", PreviewImageURL: "https://p", Description: "d", DescriptionRu: "о",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	keys := make([]string, 0, len(got))
+	for k := range got {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	want := []string{"created_at", "exercise_id", "exercise_name", "exercise_name_ru", "id", "instruction", "sets", "sort_order"}
+	if !reflect.DeepEqual(keys, want) {
+		t.Fatalf("keys = %v, want exactly %v", keys, want)
 	}
 }
