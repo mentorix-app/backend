@@ -97,6 +97,7 @@ SELECT
     SELECT MAX(cwc.completed_at)
     FROM mentorix.client_workout_completions cwc
     WHERE cwc.client_user_id = tc.client_user_id
+      AND cwc.trainer_id = tc.trainer_id
   ) AS last_active_at
 FROM mentorix.trainer_clients tc
 INNER JOIN mentorix.users u ON u.id = tc.client_user_id

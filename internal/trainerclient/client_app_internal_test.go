@@ -193,6 +193,10 @@ func (f *fakeCompletions) CompletedDayKeys(context.Context, uuid.UUID) (map[uuid
 	return nil, nil
 }
 
+func (f *fakeCompletions) CycleCompletions(context.Context, uuid.UUID) ([]workoutcompletion.CycleCompletion, error) {
+	return nil, nil
+}
+
 func (f *fakeCompletions) CompleteForAssignment(_ context.Context, in workoutcompletion.CompleteInput) (workoutcompletion.Completion, error) {
 	f.calls++
 	f.got = in

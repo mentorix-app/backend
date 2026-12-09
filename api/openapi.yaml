@@ -4371,7 +4371,7 @@ components:
 
     ClientTrainer:
       type: object
-      required: [trainer_id, trainer_display_name, linked_at]
+      required: [trainer_id, trainer_display_name, linked_at, avatar_url, program_summary]
       properties:
         trainer_id:
           type: string
@@ -4383,6 +4383,81 @@ components:
         linked_at:
           type: string
           format: date-time
+        avatar_url:
+          type: string
+          description: >
+            Signed relative URL of the trainer's photo, valid for 24 hours
+            (`/trainer/clients/{user_id}/avatar?exp=&sig=`, served without a token),
+            or an empty string when the trainer has no photo.
+        program_summary:
+          allOf:
+            - $ref: "#/components/schemas/ClientTrainerProgramSummary"
+          nullable: true
+          description: >
+            Where the caller stands in the program this trainer assigned. Null while
+            the trainer has no active assignment for the caller.
+
+    ClientTrainerNextDay:
+      type: object
+      required: [week_number, day_number, day_key]
+      properties:
+        week_number:
+          type: integer
+        day_number:
+          type: integer
+        day_key:
+          type: string
+          format: uuid
+          description: The `day_key` of the day in `GET /client/trainers/{trainer_id}/program`.
+
+    ClientTrainerProgramSummary:
+      type: object
+      required:
+        - program_id
+        - name
+        - name_ru
+        - total_training_days
+        - completed_days
+        - next_day
+        - last_completed_at
+        - has_leaderboard_next
+      description: >
+        Computed from the same view of the program as
+        `GET /client/trainers/{trainer_id}/program`: blocks limited to other clients are
+        left out, and a day with no exercise (empty, notes only, or only blocks without
+        exercises, as seen by this client) is a rest day. Rest days are neither counted
+        nor offered as the next day. Only the current completion cycle counts, so marks
+        of an earlier assignment are ignored.
+      properties:
+        program_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Name of the version the caller is on.
+        name_ru:
+          type: string
+        total_training_days:
+          type: integer
+          description: Training days the caller sees; rest days are not counted.
+        completed_days:
+          type: integer
+          description: Training days of the caller's view marked in the current cycle.
+        next_day:
+          allOf:
+            - $ref: "#/components/schemas/ClientTrainerNextDay"
+          nullable: true
+          description: >
+            First training day not marked yet, weeks and days in display order.
+            Null when every training day is done or the program has none.
+        last_completed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Latest mark of the current cycle. Null when nothing is marked yet.
+        has_leaderboard_next:
+          type: boolean
+          description: Always `false` until the leaderboard exists.
 
     ClientTrainerListResponse:
       type: object
@@ -4476,10 +4551,10 @@ components:
       type: object
       required: [program_id, name, name_ru, description, description_ru, category, difficulty, preview_image_url, weeks]
       description: >
-        The program as the app shows it. The weeks, days and blocks are the ones of
+        The program as the app shows it. The weeks, days and blocks have the shape of
         `ProgramDetail`, cut to the blocks the caller may see, with `day_key` on every day.
         In a block `client_user_ids` is `[]` for a shared block and only the caller for a
-        block limited to chosen clients.
+        block limited to chosen clients. Exercises also carry the catalog media.
       properties:
         program_id:
           type: string
@@ -4503,7 +4578,159 @@ components:
         weeks:
           type: array
           items:
-            $ref: "#/components/schemas/ProgramWeek"
+            $ref: "#/components/schemas/ClientProgramWeek"
+
+    ClientProgramWeek:
+      type: object
+      required: [id, week_number, sort_order, days, created_at]
+      description: '`ProgramWeek` with `ClientProgramDay` days.'
+      properties:
+        id:
+          type: string
+          format: uuid
+        week_number:
+          type: integer
+        sort_order:
+          type: integer
+        days:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClientProgramDay"
+        created_at:
+          type: string
+          format: date-time
+
+    ClientProgramDay:
+      type: object
+      required: [id, day_key, day_number, sort_order, blocks, created_at]
+      description: >
+        `ProgramDay` with `ClientProgramBlock` blocks. A day with no exercise in the
+        blocks the caller sees is a rest day.
+      properties:
+        id:
+          type: string
+          format: uuid
+        day_key:
+          type: string
+          format: uuid
+        day_number:
+          type: integer
+        sort_order:
+          type: integer
+        blocks:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClientProgramBlock"
+        created_at:
+          type: string
+          format: date-time
+
+    ClientProgramBlock:
+      type: object
+      required:
+        - id
+        - block_type
+        - instruction
+        - sort_order
+        - client_user_ids
+        - exercises
+        - created_at
+        - rounds
+        - duration_sec
+        - time_cap_sec
+        - work_sec
+        - rest_sec
+      description: '`ProgramDayBlock` with `ClientProgramExercise` exercises.'
+      properties:
+        id:
+          type: string
+          format: uuid
+        block_type:
+          $ref: "#/components/schemas/ProgramBlockType"
+        instruction:
+          type: string
+        sort_order:
+          type: integer
+        client_user_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        exercises:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClientProgramExercise"
+        created_at:
+          type: string
+          format: date-time
+        rounds:
+          type: integer
+          nullable: true
+        duration_sec:
+          type: integer
+          nullable: true
+        time_cap_sec:
+          type: integer
+          nullable: true
+        work_sec:
+          type: integer
+          nullable: true
+        rest_sec:
+          type: integer
+          nullable: true
+
+    ClientProgramExercise:
+      type: object
+      required:
+        - id
+        - exercise_id
+        - exercise_name
+        - exercise_name_ru
+        - sort_order
+        - instruction
+        - created_at
+        - video_url
+        - preview_image_url
+        - description
+        - description_ru
+      description: >
+        `ProgramDayExercise` plus the catalog media, read live from the exercise
+        catalog like the names. The four media fields are empty strings when the
+        catalog has none; a deleted catalog exercise still answers with its values.
+      properties:
+        id:
+          type: string
+          format: uuid
+        exercise_id:
+          type: string
+          format: uuid
+        exercise_name:
+          type: string
+        exercise_name_ru:
+          type: string
+        sort_order:
+          type: integer
+        sets:
+          type: string
+          nullable: true
+        reps:
+          type: string
+          nullable: true
+        instruction:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        video_url:
+          type: string
+          description: Only an `https` URL is returned (no user info, at most 2048 characters); an empty string otherwise.
+        preview_image_url:
+          type: string
+          description: Only an `https` URL is returned (no user info, at most 2048 characters); an empty string otherwise.
+        description:
+          type: string
+        description_ru:
+          type: string
 
     ClientCompletedDay:
       type: object
@@ -4657,8 +4884,9 @@ components:
           format: date-time
           nullable: true
           description: >
-            Latest `client_workout_completions.completed_at` for this client
-            (any trainer). Null when the client has never completed a workout day.
+            Latest `client_workout_completions.completed_at` of this client with this
+            trainer (the trainer's own completions only, not those with other trainers).
+            Null when the client has not completed a workout day with this trainer.
         avatar_url:
           type: string
           description: >
@@ -4760,6 +4988,9 @@ components:
           type: string
           format: date-time
           nullable: true
+          description: >
+            Latest completion of this client with this trainer. Completions with other
+            trainers are not counted.
 
     AnalyticsAssignment:
       type: object

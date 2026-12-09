@@ -25,7 +25,20 @@ The analytics answer is the signed-link page's, kept the same on purpose.
 
 - `assignment` has `assignment_id`, `program_id`, `program_version_id`, `completion_cycle_id` and `assigned_at`. `assignment` and `program` are `null` while the trainer has not assigned a program, and `completed_days` is then `[]`.
 - `program` is built for the app, not the trainer's editor view: `program_id`, `name`, `name_ru`, `description`, `description_ru`, `category`, `difficulty`, `preview_image_url` and `weeks`. It has no owner ids, counters or draft state. Weeks, days and blocks are the trainer-side shapes, cut to the blocks this client may see ([program-block-visibility.md](program-block-visibility.md)). In a block, `client_user_ids` is `[]` for a shared block and holds only the caller for a restricted one, so other clients are never named. A note comes as a block with `block_type: note`, its text in `instruction` and `exercises: []`.
+- Each exercise also carries `video_url`, `preview_image_url`, `description` and `description_ru`, read live from the exercise catalog with its names. Each is `""` when the catalog has none; a soft-deleted catalog exercise keeps its values. The two URLs reach the client only as `https` links with a host, no user info and at most 2048 characters; any other stored value is sent as `""`. The trainer API, the bot and the completion snapshot do not carry them.
 - Every day carries `day_key`, the stable id of the day. `completed_days` is a list of `{day_key}` for the days marked done in the current completion cycle, ordered by key; it can name days a newer version no longer has.
+
+## Trainers
+
+`GET /client/trainers` lists the caller's trainers with an active link; the list rules are in [trainer-invites.md](trainer-invites.md). Each item also carries:
+
+- `avatar_url`: the trainer's photo as a signed relative URL, valid 24 hours and served without a token. It is `""` when the trainer has no photo.
+- `program_summary`: where the caller stands in the program this trainer assigned, or `null` while there is no active assignment. It is read from the same view of the program as `GET .../program`, so blocks limited to other clients are left out, and a day with no exercise the caller sees is a rest day. Only the current completion cycle counts.
+  - `program_id`, `name` and `name_ru` name the version the caller is on.
+  - `total_training_days` counts the training days the caller sees; `completed_days` counts those marked in the cycle. Rest days are neither counted nor offered as the next day.
+  - `next_day` is `{week_number, day_number, day_key}` of the first training day not marked yet, in display order. It is `null` when every training day is done or the program has none.
+  - `last_completed_at` is the latest mark of the cycle, or `null` when nothing is marked.
+  - `has_leaderboard_next` is always `false` until the leaderboard exists.
 
 ## Marking a day
 

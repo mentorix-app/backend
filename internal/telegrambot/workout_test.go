@@ -57,6 +57,9 @@ func (f *fakeWorkoutStore) Exists(context.Context, uuid.UUID, uuid.UUID) (bool, 
 func (f *fakeWorkoutStore) ListCompletedDayKeys(context.Context, uuid.UUID) (map[uuid.UUID]struct{}, error) {
 	return nil, nil
 }
+func (f *fakeWorkoutStore) ListCycleCompletions(context.Context, uuid.UUID) ([]workoutcompletion.CycleCompletion, error) {
+	return nil, nil
+}
 func (f *fakeWorkoutStore) Insert(_ context.Context, c workoutcompletion.Completion) (workoutcompletion.Completion, error) {
 	if f.complete != nil {
 		return workoutcompletion.Completion{}, f.complete

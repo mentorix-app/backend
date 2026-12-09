@@ -165,7 +165,11 @@ SELECT
   pde.instruction,
   pde.created_at,
   COALESCE(e.name, '')::text AS exercise_name,
-  COALESCE(e.name_ru, '')::text AS exercise_name_ru
+  COALESCE(e.name_ru, '')::text AS exercise_name_ru,
+  COALESCE(e.video_url, '')::text AS video_url,
+  COALESCE(e.preview_image_url, '')::text AS preview_image_url,
+  COALESCE(e.description, '')::text AS description,
+  COALESCE(e.description_ru, '')::text AS description_ru
 FROM mentorix.program_version_week_day_block_exercises pde
 JOIN mentorix.program_version_week_day_blocks pvb ON pvb.id = pde.program_version_week_day_block_id
 JOIN mentorix.program_version_week_days pd ON pd.id = pvb.program_version_week_day_id

@@ -24,6 +24,9 @@ type recordingStore struct {
 	insertErr  error
 	lastInsert Completion
 
+	cycle    []CycleCompletion
+	cycleErr error
+
 	assignmentErr     error
 	assignmentCalls   int
 	lastForAssignment Completion
@@ -34,6 +37,9 @@ func (f *recordingStore) Exists(context.Context, uuid.UUID, uuid.UUID) (bool, er
 }
 func (f *recordingStore) ListCompletedDayKeys(context.Context, uuid.UUID) (map[uuid.UUID]struct{}, error) {
 	return f.keys, f.keysErr
+}
+func (f *recordingStore) ListCycleCompletions(context.Context, uuid.UUID) ([]CycleCompletion, error) {
+	return f.cycle, f.cycleErr
 }
 func (f *recordingStore) Insert(_ context.Context, c Completion) (Completion, error) {
 	f.lastInsert = c
@@ -329,5 +335,20 @@ func TestService_CompleteForAssignment_needsAStoreWithTheConditionalInsert(t *te
 
 	if err == nil || errors.Is(err, ErrAssignmentChanged) {
 		t.Fatalf("err = %v, want a plain error and no write", err)
+	}
+}
+
+func TestService_CycleCompletions_passesTheStoreAnswerAndError(t *testing.T) {
+	at := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
+	want := []CycleCompletion{{DayKey: uuid.New(), CompletedAt: at}}
+
+	got, err := New(&recordingStore{cycle: want}).CycleCompletions(context.Background(), uuid.New())
+	if err != nil || len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("got %+v, %v, want %+v", got, err, want)
+	}
+
+	boom := errors.New("db down")
+	if _, err := New(&recordingStore{cycleErr: boom}).CycleCompletions(context.Background(), uuid.New()); !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want the store error", err)
 	}
 }

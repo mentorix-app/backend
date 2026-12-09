@@ -96,6 +96,14 @@ type DayExercise struct {
 	Reps           *string   `json:"reps,omitempty"`
 	Instruction    string    `json:"instruction"`
 	CreatedAt      time.Time `json:"created_at"`
+
+	// Catalog media, read live with the names. Only the client app serializes them
+	// (trainerclient.ClientProgramExercise), so they stay out of this type's JSON and
+	// out of the trainer API, the bot output and completion snapshots.
+	VideoURL        string `json:"-"`
+	PreviewImageURL string `json:"-"`
+	Description     string `json:"-"`
+	DescriptionRu   string `json:"-"`
 }
 
 type DayBlock struct {

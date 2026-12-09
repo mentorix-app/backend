@@ -15,6 +15,7 @@ import (
 type completionStore interface {
 	Exists(ctx context.Context, completionCycleID, dayKey uuid.UUID) (bool, error)
 	ListCompletedDayKeys(ctx context.Context, completionCycleID uuid.UUID) (map[uuid.UUID]struct{}, error)
+	ListCycleCompletions(ctx context.Context, completionCycleID uuid.UUID) ([]CycleCompletion, error)
 	Insert(ctx context.Context, c Completion) (Completion, error)
 }
 
@@ -46,6 +47,11 @@ func (s *Service) IsCompleted(ctx context.Context, completionCycleID, dayKey uui
 
 func (s *Service) CompletedDayKeys(ctx context.Context, completionCycleID uuid.UUID) (map[uuid.UUID]struct{}, error) {
 	return s.store.ListCompletedDayKeys(ctx, completionCycleID)
+}
+
+// CycleCompletions lists the days marked in the cycle with the time of each mark.
+func (s *Service) CycleCompletions(ctx context.Context, completionCycleID uuid.UUID) ([]CycleCompletion, error) {
+	return s.store.ListCycleCompletions(ctx, completionCycleID)
 }
 
 func (s *Service) Complete(ctx context.Context, in CompleteInput) (Completion, error) {

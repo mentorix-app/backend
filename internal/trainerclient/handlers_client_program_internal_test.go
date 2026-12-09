@@ -86,7 +86,7 @@ func TestClientProgram_success(t *testing.T) {
 		Assignment: &ClientProgramAssignment{
 			AssignmentID: assignmentID, ProgramID: programID, ProgramVersionID: versionID, CompletionCycleID: cycleID, AssignedAt: assignedAt,
 		},
-		Program:       &ClientProgram{ProgramID: programID, Weeks: []program.Week{}},
+		Program:       &ClientProgram{ProgramID: programID, Weeks: []ClientProgramWeek{}},
 		CompletedDays: []ClientCompletedDay{{DayKey: dayKey}},
 	}}
 

@@ -8,7 +8,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"mentorix-backend/internal/auth"
+	"mentorix-backend/internal/program"
 	"mentorix-backend/internal/trainerclient"
 )
 
@@ -277,5 +280,205 @@ func TestClientTrainers_unknownUserGetsAnEmptyList(t *testing.T) {
 
 	if code != http.StatusOK || body != `{"items":[]}` {
 		t.Fatalf("got %d %s, want 200 {\"items\":[]}", code, body)
+	}
+}
+
+// summaryFor reads the program_summary the client gets for the fixture's trainer, through
+// the real service.
+func (f appFixture) summaryFor(t *testing.T, client uuid.UUID) trainerclient.ClientTrainer {
+	t.Helper()
+	items, err := f.env.svc.ListClientTrainers(context.Background(), client)
+	if err != nil {
+		t.Fatalf("ListClientTrainers: %v", err)
+	}
+	for _, item := range items {
+		if item.TrainerID == f.trainerID {
+			return item
+		}
+	}
+	t.Fatalf("trainer %v not in %+v", f.trainerID, items)
+	return trainerclient.ClientTrainer{}
+}
+
+// markFirstDay marks the first day of the program for the client through the app service.
+func (f appFixture) markFirstDay(t *testing.T, client uuid.UUID) {
+	t.Helper()
+	v := f.view(t, client)
+	if _, err := f.env.svc.CompleteClientDay(context.Background(), client, f.trainerID, requestFor(v, firstDayKey(t, v), "ok")); err != nil {
+		t.Fatalf("mark first day: %v", err)
+	}
+}
+
+// rawCompletion writes a completion row of the client for the trainer without the app
+// service, so a test can place a mark in another cycle or on a rest day.
+func (f appFixture) rawCompletion(t *testing.T, client, cycle, dayKey uuid.UUID, at time.Time) {
+	t.Helper()
+	if _, err := f.env.pool.Exec(context.Background(), `
+INSERT INTO mentorix.client_workout_completions
+  (client_user_id, trainer_id, completed_at, completion_cycle_id, day_key, week_number, day_number,
+   program_name, program_name_ru, day_snapshot, result_text, source)
+VALUES ($1, $2, $3, $4, $5, 1, 1, 'P', 'P', '{}', 'ok', 'app')`,
+		client, f.trainerID, at, cycle, dayKey); err != nil {
+		t.Fatalf("raw completion: %v", err)
+	}
+}
+
+func TestClientTrainers_summaryIsNullWithoutAnActiveAssignment(t *testing.T) {
+	env := newAppInviteEnv(t)
+	trainer := env.trainer(t, "ct-sum-none-trainer@test.com", "Trainer")
+	client := newClientWithIdentity(t, env.auth, auth.ProviderGoogle, "g-ct-sum-none", "ct-sum-none@test.com")
+	insertLinkAt(t, env.pool, trainer, client, "active", time.Now().UTC().Add(-time.Hour))
+
+	code, body := getClientTrainers(t, env, client)
+
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", code, body)
+	}
+	var raw struct {
+		Items []map[string]json.RawMessage `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(body), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if len(raw.Items) != 1 {
+		t.Fatalf("items = %d, want 1: %s", len(raw.Items), body)
+	}
+	if got := string(raw.Items[0]["program_summary"]); got != "null" {
+		t.Fatalf("program_summary = %s, want null", got)
+	}
+	if got := string(raw.Items[0]["avatar_url"]); got != `""` {
+		t.Fatalf("avatar_url = %s, want an empty string", got)
+	}
+}
+
+func TestClientTrainers_summaryCountsTheDaysThisClientSees(t *testing.T) {
+	f := newAppFixture(t, "ct-sum")
+
+	x := f.summaryFor(t, f.clientX).ProgramSummary
+	y := f.summaryFor(t, f.clientY).ProgramSummary
+
+	if x == nil || y == nil {
+		t.Fatalf("summaries = %+v / %+v, want both set", x, y)
+	}
+	// Day 2 holds a block for clientY only, so it is a rest day for clientX.
+	if x.TotalTrainingDays != 1 || y.TotalTrainingDays != 2 {
+		t.Fatalf("total_training_days x=%d y=%d, want 1 and 2", x.TotalTrainingDays, y.TotalTrainingDays)
+	}
+	vx, vy := f.view(t, f.clientX), f.view(t, f.clientY)
+	if x.ProgramID != f.programID || x.Name != vx.Program.Name || x.NameRu != vx.Program.NameRu {
+		t.Fatalf("x program = %+v, want id %v name %q", x, f.programID, vx.Program.Name)
+	}
+	if x.CompletedDays != 0 || y.CompletedDays != 0 || x.LastCompletedAt != nil || y.LastCompletedAt != nil || x.HasLeaderboardNext {
+		t.Fatalf("fresh summaries = %+v / %+v, want nothing done", x, y)
+	}
+	wantX := &trainerclient.ClientTrainerNextDay{WeekNumber: 1, DayNumber: 1, DayKey: vx.Program.Weeks[0].Days[0].DayKey}
+	if x.NextDay == nil || *x.NextDay != *wantX || y.NextDay == nil || *y.NextDay != *wantX {
+		t.Fatalf("next_day x=%+v y=%+v, want %+v for both", x.NextDay, y.NextDay, wantX)
+	}
+	if vy.Program.Weeks[0].Days[0].DayKey != wantX.DayKey {
+		t.Fatal("both clients see the same day 1")
+	}
+}
+
+func TestClientTrainers_summaryFollowsTheCompletionsOfTheCurrentCycle(t *testing.T) {
+	f := newAppFixture(t, "ct-sum-prog")
+
+	f.markFirstDay(t, f.clientX)
+	f.markFirstDay(t, f.clientY)
+
+	x := f.summaryFor(t, f.clientX).ProgramSummary
+	if x.CompletedDays != 1 || x.NextDay != nil || x.LastCompletedAt == nil {
+		t.Fatalf("x after its only training day = %+v, want 1 done, no next day, a last_completed_at", x)
+	}
+	if time.Since(*x.LastCompletedAt) > time.Minute || x.LastCompletedAt.Location() != time.UTC {
+		t.Fatalf("last_completed_at = %v, want a UTC time just now", x.LastCompletedAt)
+	}
+	y := f.summaryFor(t, f.clientY).ProgramSummary
+	vy := f.view(t, f.clientY)
+	if y.CompletedDays != 1 || y.TotalTrainingDays != 2 || y.NextDay == nil || y.NextDay.DayKey != vy.Program.Weeks[0].Days[1].DayKey || y.NextDay.DayNumber != 2 {
+		t.Fatalf("y after day 1 = %+v next %+v, want 1 of 2 done and day 2 next", y, y.NextDay)
+	}
+}
+
+func TestClientTrainers_summaryIgnoresOlderCyclesAndRestDayMarks(t *testing.T) {
+	f := newAppFixture(t, "ct-sum-ign")
+	vx := f.view(t, f.clientX)
+	day1, day2 := vx.Program.Weeks[0].Days[0].DayKey, vx.Program.Weeks[0].Days[1].DayKey
+	longAgo := time.Now().UTC().Add(-72 * time.Hour).Truncate(time.Microsecond)
+
+	f.rawCompletion(t, f.clientX, uuid.New(), day1, longAgo)                      // another cycle
+	f.rawCompletion(t, f.clientX, vx.Assignment.CompletionCycleID, day2, longAgo) // a rest day for clientX
+
+	x := f.summaryFor(t, f.clientX).ProgramSummary
+	if x.CompletedDays != 0 {
+		t.Fatalf("completed_days = %d, want 0: neither mark counts", x.CompletedDays)
+	}
+	if x.NextDay == nil || x.NextDay.DayKey != day1 {
+		t.Fatalf("next_day = %+v, want day 1", x.NextDay)
+	}
+	if x.LastCompletedAt == nil || !x.LastCompletedAt.Equal(longAgo) {
+		t.Fatalf("last_completed_at = %v, want %v (the cycle's only mark, the other cycle is not read)", x.LastCompletedAt, longAgo)
+	}
+}
+
+func TestClientTrainers_summaryComesPerTrainer(t *testing.T) {
+	f := newAppFixture(t, "ct-sum-two")
+	other := f.env.trainer(t, "ct-sum-two-other@test.com", "Other Coach")
+	insertLinkAt(t, f.env.pool, other, f.clientX, "active", time.Now().UTC().Add(time.Hour))
+
+	items, err := f.env.svc.ListClientTrainers(context.Background(), f.clientX)
+	if err != nil {
+		t.Fatalf("ListClientTrainers: %v", err)
+	}
+
+	if len(items) != 2 {
+		t.Fatalf("items = %+v, want 2", items)
+	}
+	if items[0].TrainerDisplayName != "Other Coach" || items[0].ProgramSummary != nil {
+		t.Fatalf("items[0] = %+v, want the newer trainer without a summary", items[0])
+	}
+	if items[1].TrainerID != f.trainerID || items[1].ProgramSummary == nil {
+		t.Fatalf("items[1] = %+v, want the fixture trainer with a summary", items[1])
+	}
+}
+
+func TestClientTrainers_avatarURLIsTheTrainersSignedPhoto(t *testing.T) {
+	pool := NewPool(t)
+	ctx := context.Background()
+	svc := trainerclient.NewService(pool, program.NewService(pool), trainerclient.InviteSettings{
+		TelegramBotUsername: "mentorix_bot",
+		InviteTTL:           time.Hour,
+	}, trainerclient.NewMemoryActiveTrainerStore(), nil,
+		trainerclient.WithAvatarSupport(clientTrainersSecret, "123:test-token", nil))
+	withPhoto := newTrainer(t, pool, "ct-av-photo@test.com", "With Photo")
+	noPhoto := newTrainer(t, pool, "ct-av-none@test.com", "No Photo")
+	client := newTrainer(t, pool, "ct-av-client@test.com", "Client")
+	insertLinkAt(t, pool, withPhoto, client, "active", time.Now().UTC().Add(-time.Hour))
+	insertLinkAt(t, pool, noPhoto, client, "active", time.Now().UTC().Add(-2*time.Hour))
+	if _, err := pool.Exec(ctx, `UPDATE mentorix.users SET avatar_file_path = 'photos/coach.jpg' WHERE id = $1`, withPhoto); err != nil {
+		t.Fatalf("set avatar: %v", err)
+	}
+
+	items, err := svc.ListClientTrainers(ctx, client)
+	if err != nil {
+		t.Fatalf("ListClientTrainers: %v", err)
+	}
+
+	if len(items) != 2 || items[0].TrainerDisplayName != "With Photo" || items[1].AvatarURL != "" {
+		t.Fatalf("items = %+v, want the photo trainer first and an empty url for the other", items)
+	}
+	u, err := url.Parse(items[0].AvatarURL)
+	if err != nil {
+		t.Fatalf("avatar_url %q: %v", items[0].AvatarURL, err)
+	}
+	if want := "/trainer/clients/" + withPhoto.String() + "/avatar"; u.Path != want {
+		t.Fatalf("path = %q, want %q: the signature is over the trainer's user id", u.Path, want)
+	}
+	exp, err := strconv.ParseInt(u.Query().Get("exp"), 10, 64)
+	if err != nil {
+		t.Fatalf("exp: %v", err)
+	}
+	if !trainerclient.VerifyAvatarURL(clientTrainersSecret, withPhoto, exp, u.Query().Get("sig")) {
+		t.Fatalf("signature of %q does not verify for the trainer's user id", items[0].AvatarURL)
 	}
 }

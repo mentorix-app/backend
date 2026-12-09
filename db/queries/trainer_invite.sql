@@ -69,6 +69,7 @@ SELECT
     SELECT MAX(cwc.completed_at)
     FROM mentorix.client_workout_completions cwc
     WHERE cwc.client_user_id = tc.client_user_id
+      AND cwc.trainer_id = tc.trainer_id
   ) AS last_active_at,
   pa.id AS assignment_id,
   pa.program_id,
@@ -153,6 +154,7 @@ SELECT
     SELECT MAX(cwc.completed_at)
     FROM mentorix.client_workout_completions cwc
     WHERE cwc.client_user_id = rl.client_user_id
+      AND cwc.trainer_id = rl.trainer_id
   ) AS last_active_at,
   pa.id AS assignment_id,
   pa.program_id,
@@ -200,7 +202,9 @@ LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 -- name: ListActiveTrainersByClient :many
 SELECT
   tc.trainer_id,
+  t.user_id AS trainer_user_id,
   tu.display_name AS trainer_display_name,
+  tu.avatar_file_path,
   tc.created_at
 FROM mentorix.trainer_clients tc
 INNER JOIN mentorix.trainers t ON t.id = tc.trainer_id

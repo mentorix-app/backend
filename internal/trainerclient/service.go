@@ -3,6 +3,7 @@ package trainerclient
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -164,9 +165,41 @@ func (s *Service) AcceptInviteAsUser(ctx context.Context, userID uuid.UUID, rawT
 	return s.store.AcceptInviteAsUser(ctx, token, userID)
 }
 
-// ListClientTrainers returns the signed-in client's trainers with an active link.
+// ListClientTrainers returns the signed-in client's trainers with an active link, each
+// with the trainer's photo and a summary of the program the trainer assigned. A client
+// has few trainers, so the summaries are read one after another.
 func (s *Service) ListClientTrainers(ctx context.Context, clientUserID uuid.UUID) ([]ClientTrainer, error) {
-	return s.store.ListClientTrainers(ctx, clientUserID)
+	items, err := s.store.ListClientTrainers(ctx, clientUserID)
+	if err != nil {
+		return nil, err
+	}
+	return enrichClientTrainers(ctx, clientUserID, items, s.jwtSecret, s.clientProgramSummary)
+}
+
+// enrichClientTrainers adds the photo and the program summary to each item. A trainer
+// whose link was removed or blocked after the list was read is left out; any other
+// error fails the call.
+func enrichClientTrainers(
+	ctx context.Context,
+	clientUserID uuid.UUID,
+	items []ClientTrainer,
+	jwtSecret string,
+	loadSummary func(ctx context.Context, clientUserID, trainerID uuid.UUID) (*ClientTrainerProgramSummary, error),
+) ([]ClientTrainer, error) {
+	out := make([]ClientTrainer, 0, len(items))
+	for _, item := range items {
+		summary, err := loadSummary(ctx, clientUserID, item.TrainerID)
+		if err != nil {
+			if errors.Is(err, program.ErrClientNotLinked) || errors.Is(err, program.ErrClientBlocked) {
+				continue
+			}
+			return nil, fmt.Errorf("program summary of trainer %s: %w", item.TrainerID, err)
+		}
+		item.ProgramSummary = summary
+		item.AvatarURL = BuildAvatarURL(item.trainerUserID, item.avatarFilePath, jwtSecret)
+		out = append(out, item)
+	}
+	return out, nil
 }
 
 func (s *Service) RefreshTelegramAvatar(ctx context.Context, telegramUserID string) error {

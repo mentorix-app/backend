@@ -92,6 +92,11 @@ func (s *Store) getVersionDetail(ctx context.Context, q *sqlc.Queries, versionID
 			Reps:           exRow.Reps,
 			Instruction:    exRow.Instruction,
 			CreatedAt:      exRow.CreatedAt.UTC(),
+
+			VideoURL:        exRow.VideoUrl,
+			PreviewImageURL: exRow.PreviewImageUrl,
+			Description:     exRow.Description,
+			DescriptionRu:   exRow.DescriptionRu,
 		})
 	}
 
