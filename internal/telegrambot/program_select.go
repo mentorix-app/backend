@@ -1,11 +1,15 @@
 package telegrambot
 
 import (
+	"strings"
+
 	"github.com/google/uuid"
 
 	"mentorix-backend/internal/program"
 )
 
+// dayHasExercises reports whether the day is a training day: it has a block
+// with at least one exercise. Counters, completion and week selection use it.
 func dayHasExercises(day program.Day) bool {
 	for _, block := range day.Blocks {
 		if len(block.Exercises) > 0 {
@@ -15,6 +19,24 @@ func dayHasExercises(day program.Day) bool {
 	return false
 }
 
+// dayHasNote reports whether the day has a note block with text.
+func dayHasNote(day program.Day) bool {
+	for _, block := range day.Blocks {
+		if block.BlockType == program.BlockTypeNote && strings.TrimSpace(block.Instruction) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// dayIsVisible reports whether the client sees the day: it is a training day
+// or it has a note with text. Day buttons and navigation use it.
+func dayIsVisible(day program.Day) bool {
+	return dayHasExercises(day) || dayHasNote(day)
+}
+
+// weekHasSelectableDays reports whether the week has a training day. A week of
+// rest days only cannot be published, so it needs no button of its own.
 func weekHasSelectableDays(week program.Week) bool {
 	for _, day := range week.Days {
 		if dayHasExercises(day) {
@@ -81,6 +103,8 @@ func findDay(days []program.Day, dayNumber int) (*program.Day, bool) {
 	return nil, false
 }
 
+// nextSelectableDayInWeek returns the next day after currentDayNumber that the
+// client can open, rest days included.
 func nextSelectableDayInWeek(week program.Week, currentDayNumber int) (int, bool) {
 	foundCurrent := false
 	for _, d := range week.Days {
@@ -88,7 +112,7 @@ func nextSelectableDayInWeek(week program.Week, currentDayNumber int) (int, bool
 			foundCurrent = true
 			continue
 		}
-		if foundCurrent && dayHasExercises(d) {
+		if foundCurrent && dayIsVisible(d) {
 			return d.DayNumber, true
 		}
 	}

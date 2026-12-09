@@ -1326,6 +1326,8 @@ SELECT
       AND EXISTS (
         SELECT 1
         FROM mentorix.program_week_day_blocks b
+        INNER JOIN mentorix.program_week_day_block_exercises e
+          ON e.program_week_day_block_id = b.id
         WHERE b.program_week_day_id = d.id
       )
   ) AS training_days_count

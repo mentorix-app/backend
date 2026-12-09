@@ -217,6 +217,7 @@ func enumBindings() []enumBinding {
 			string(program.BlockTypeForTime), string(program.BlockTypeIntervals), string(program.BlockTypeChipper),
 			string(program.BlockTypeSuperset), string(program.BlockTypeSkillWork), string(program.BlockTypeStrength),
 			string(program.BlockTypeConditioning), string(program.BlockTypeGymnastics), string(program.BlockTypeWeightlifting),
+			string(program.BlockTypeNote),
 		}},
 		{name: "PlanCode", values: []string{
 			string(subscription.PlanFree), string(subscription.PlanAdvance), string(subscription.PlanElite),

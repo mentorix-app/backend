@@ -49,8 +49,11 @@ func parseProgramDayDoneCallback(data string) (weekNum, dayNum int, ok bool) {
 	return weekNum, dayNum, true
 }
 
-func programDayKeyboard(weeks []program.Week, weekNumber, dayNumber int, completed bool) tgbotapi.InlineKeyboardMarkup {
+func programDayKeyboard(weeks []program.Week, weekNumber, dayNumber int, day program.Day, completed bool) tgbotapi.InlineKeyboardMarkup {
 	rows := make([][]tgbotapi.InlineKeyboardButton, 0, 2)
+	if !dayHasExercises(day) {
+		return programDayNavKeyboard(weeks, weekNumber, dayNumber)
+	}
 	label := btnCompleteWorkout
 	if completed {
 		label = btnCompleteWorkoutDone
@@ -202,7 +205,7 @@ func (b *Bot) tryHandleWorkoutResult(ctx context.Context, msg *tgbotapi.Message)
 		return true
 	}
 	day, ok := findDay(week.Days, pend.DayNumber)
-	if !ok || day.DayKey != pend.DayKey {
+	if !ok || day.DayKey != pend.DayKey || !dayHasExercises(*day) {
 		b.clearWorkoutPending(ctx, tgID)
 		b.sendText(msg.Chat.ID, formatProgramNotFoundMessage(), b.menu)
 		return true

@@ -31,8 +31,8 @@ func (s *Store) AddBlockExercise(ctx context.Context, userID, programID, weekID,
 		}
 		return Detail{}, fmt.Errorf("get day block: %w", err)
 	}
-	if block.BlockType == string(BlockTypeSingle) {
-		return Detail{}, fmt.Errorf("%w: cannot add exercise to single block", ErrValidation)
+	if err := ensureTakesExercises(BlockType(block.BlockType), "add exercise to"); err != nil {
+		return Detail{}, err
 	}
 
 	if err := s.ensureExerciseUsable(ctx, userID, in.ExerciseID); err != nil {
@@ -56,6 +56,9 @@ func (s *Store) AddBlockExercise(ctx context.Context, userID, programID, weekID,
 			return Detail{}, pgx.ErrNoRows
 		}
 		return Detail{}, fmt.Errorf("get day block: %w", err)
+	}
+	if err := ensureTakesExercises(BlockType(locked.BlockType), "add exercise to"); err != nil {
+		return Detail{}, err
 	}
 	if err := ensureSetsAllowed(BlockType(locked.BlockType), in.Sets); err != nil {
 		return Detail{}, err
@@ -107,6 +110,21 @@ func (s *Store) PatchDayBlock(ctx context.Context, userID, programID, weekID, bl
 	if current == BlockTypeSingle {
 		return Detail{}, fmt.Errorf("%w: single blocks cannot be patched", ErrValidation)
 	}
+	instruction := in.Instruction
+	if current == BlockTypeNote {
+		if in.BlockType != nil {
+			return Detail{}, fmt.Errorf("%w: block_type of a note cannot be changed", ErrValidation)
+		}
+		if in.Instruction != nil {
+			text, err := noteInstruction(in.Instruction)
+			if err != nil {
+				return Detail{}, err
+			}
+			instruction = &text
+		}
+	} else if in.BlockType != nil && *in.BlockType == BlockTypeNote {
+		return Detail{}, fmt.Errorf("%w: note block_type cannot be set via patch", ErrValidation)
+	}
 	resulting := current
 	var blockType *string
 	if in.BlockType != nil {
@@ -130,7 +148,7 @@ func (s *Store) PatchDayBlock(ctx context.Context, userID, programID, weekID, bl
 		ID:               pgconv.ToPGUUID(blockID),
 		ProgramWeekDayID: block.ProgramWeekDayID,
 		BlockType:        blockType,
-		Instruction:      in.Instruction,
+		Instruction:      instruction,
 		Rounds:           int32FromInt(settings.Rounds),
 		DurationSec:      int32FromInt(settings.DurationSec),
 		TimeCapSec:       int32FromInt(settings.TimeCapSec),
@@ -147,7 +165,7 @@ func (s *Store) PatchDayBlock(ctx context.Context, userID, programID, weekID, bl
 	}
 	// Every patch of a block without sets clears its sets, not only a type change: old code can
 	// write sets into such a block during a deploy. Rows without sets are not rewritten.
-	if !resulting.allowsSets() {
+	if resulting != BlockTypeNote && !resulting.allowsSets() {
 		if err := qtx.ClearBlockExerciseSets(ctx, sqlc.ClearBlockExerciseSetsParams{
 			ProgramWeekDayBlockID: pgconv.ToPGUUID(blockID),
 			ModifiedAt:            modifiedAt,
@@ -196,6 +214,11 @@ func (s *Store) MergeDayBlocks(ctx context.Context, userID, programID, weekID, d
 	blocks, err := s.loadMergeBlocks(ctx, qtx, dayID, blockIDs)
 	if err != nil {
 		return Detail{}, err
+	}
+	for _, b := range blocks {
+		if b.BlockType == BlockTypeNote {
+			return Detail{}, fmt.Errorf("%w: a note block cannot be merged", ErrValidation)
+		}
 	}
 	if err := s.ensureMergeableClientSets(ctx, qtx, programID, blocks); err != nil {
 		return Detail{}, err
@@ -280,6 +303,9 @@ func (s *Store) UngroupDayBlock(ctx context.Context, userID, programID, weekID, 
 	dayID := pgconv.FromPGUUID(block.ProgramWeekDayID)
 	if block.BlockType == string(BlockTypeSingle) {
 		return Detail{}, fmt.Errorf("%w: block is already single", ErrValidation)
+	}
+	if block.BlockType == string(BlockTypeNote) {
+		return Detail{}, fmt.Errorf("%w: a note block cannot be ungrouped", ErrValidation)
 	}
 
 	exercises, err := s.q.ListBlockExercises(ctx, pgconv.ToPGUUID(blockID))
@@ -562,8 +588,8 @@ func (s *Store) MoveExerciseToBlock(ctx context.Context, userID, programID, week
 		}
 		return Detail{}, fmt.Errorf("get target block: %w", err)
 	}
-	if target.BlockType == string(BlockTypeSingle) {
-		return Detail{}, fmt.Errorf("%w: cannot move exercise into single block", ErrValidation)
+	if err := ensureTakesExercises(BlockType(target.BlockType), "move exercise into"); err != nil {
+		return Detail{}, err
 	}
 
 	meta, err := s.q.GetBlockExerciseMeta(ctx, pgconv.ToPGUUID(itemID))
@@ -601,8 +627,8 @@ func (s *Store) MoveExerciseToBlock(ctx context.Context, userID, programID, week
 		}
 		return Detail{}, fmt.Errorf("get target block: %w", err)
 	}
-	if lockedTarget.BlockType == string(BlockTypeSingle) {
-		return Detail{}, fmt.Errorf("%w: cannot move exercise into single block", ErrValidation)
+	if err := ensureTakesExercises(BlockType(lockedTarget.BlockType), "move exercise into"); err != nil {
+		return Detail{}, err
 	}
 	now := time.Now().UTC()
 	if err := qtx.UpdateBlockExercisePlacement(ctx, sqlc.UpdateBlockExercisePlacementParams{
@@ -801,4 +827,16 @@ func mergeBlockInstructions(blocks []mergeBlock) string {
 		}
 	}
 	return strings.Join(parts, "\n\n")
+}
+
+// ensureTakesExercises refuses a single block and a note: neither accepts an exercise added
+// or moved into it. action completes "cannot ... block".
+func ensureTakesExercises(t BlockType, action string) error {
+	switch t {
+	case BlockTypeSingle:
+		return fmt.Errorf("%w: cannot %s single block", ErrValidation, action)
+	case BlockTypeNote:
+		return fmt.Errorf("%w: cannot %s note block", ErrValidation, action)
+	}
+	return nil
 }

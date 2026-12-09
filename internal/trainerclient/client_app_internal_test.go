@@ -61,7 +61,7 @@ func TestMatchesCurrentAssignment(t *testing.T) {
 }
 
 func TestFindWorkoutDay(t *testing.T) {
-	keyOne, keyTwo, keyRest, keyEmptyBlock := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	keyOne, keyTwo, keyRest, keyEmptyBlock, keyNotes := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	detail := program.Detail{Weeks: []program.Week{
 		{WeekNumber: 1, Days: []program.Day{
 			dayWith(keyOne, 1, blockWithExercise()),
@@ -70,6 +70,7 @@ func TestFindWorkoutDay(t *testing.T) {
 		{WeekNumber: 2, Days: []program.Day{
 			dayWith(keyTwo, 4, blockWithExercise(), blockWithExercise()),
 			dayWith(keyEmptyBlock, 5, program.DayBlock{BlockType: program.BlockTypeSingle}),
+			dayWith(keyNotes, 6, program.DayBlock{BlockType: program.BlockTypeNote, Instruction: "Rest day"}),
 		}},
 	}}
 
@@ -85,6 +86,7 @@ func TestFindWorkoutDay(t *testing.T) {
 		{"later week gives its week and day numbers", keyTwo, true, 2, 4, 2},
 		{"a day with no blocks is not a workout day", keyRest, false, 0, 0, 0},
 		{"a day whose blocks hold no exercises is not a workout day", keyEmptyBlock, false, 0, 0, 0},
+		{"a notes-only day is a rest day, not a workout day", keyNotes, false, 0, 0, 0},
 		{"unknown key", uuid.New(), false, 0, 0, 0},
 		{"zero key", uuid.Nil, false, 0, 0, 0},
 	}

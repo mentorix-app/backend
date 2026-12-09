@@ -102,6 +102,9 @@ func (s *Store) getVersionDetail(ctx context.Context, q *sqlc.Queries, versionID
 			for j := range blocks {
 				blockID := blocks[j].ID
 				blocks[j].Exercises = exercisesByBlock[blockID]
+				if blocks[j].Exercises == nil {
+					blocks[j].Exercises = []DayExercise{}
+				}
 			}
 			days[i].Blocks = blocks
 		}

@@ -9,7 +9,11 @@ import (
 	"mentorix-backend/internal/trainerclient"
 )
 
-const cyrillicMultiplicationSign = "х"
+const (
+	cyrillicMultiplicationSign = "х"
+	restDayLabel               = "Отдых"
+	noteIcon                   = "📝 "
+)
 
 func formatProgramSummary(resp trainerclient.TelegramProgramResponse) string {
 	if !resp.HasProgram || resp.Program == nil {
@@ -34,13 +38,24 @@ func formatProgramWeekPicker(weekNumber int) string {
 }
 
 func formatProgramDay(weekNumber, dayNumber int, day program.Day) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "📆 Неделя %d / День %d", weekNumber, dayNumber)
-	if blockText := formatBlocks(day.Blocks); blockText != "" {
-		b.WriteString("\n\n")
-		b.WriteString(blockText)
+	return strings.Join(formatProgramDayParts(weekNumber, dayNumber, day), messageSeparator)
+}
+
+// formatProgramDayParts returns the day header followed by one text per
+// non-empty block; formatProgramDay joins them with a blank line.
+func formatProgramDayParts(weekNumber, dayNumber int, day program.Day) []string {
+	header := fmt.Sprintf("📆 Неделя %d / День %d", weekNumber, dayNumber)
+	if !dayHasExercises(day) && dayHasNote(day) {
+		header += messageSeparator + restDayLabel
 	}
-	return b.String()
+	parts := make([]string, 0, len(day.Blocks)+1)
+	parts = append(parts, header)
+	for _, block := range day.Blocks {
+		if text := formatBlock(block); text != "" {
+			parts = append(parts, text)
+		}
+	}
+	return parts
 }
 
 func formatProgramNotFoundMessage() string {
@@ -92,20 +107,10 @@ func formatActiveTrainerNotification(t trainerclient.TelegramTrainer) string {
 	return b.String()
 }
 
-func formatBlocks(blocks []program.DayBlock) string {
-	if len(blocks) == 0 {
-		return ""
-	}
-	parts := make([]string, 0, len(blocks))
-	for _, block := range blocks {
-		if text := formatBlock(block); text != "" {
-			parts = append(parts, text)
-		}
-	}
-	return strings.Join(parts, "\n\n")
-}
-
 func formatBlock(block program.DayBlock) string {
+	if block.BlockType == program.BlockTypeNote {
+		return formatNote(block)
+	}
 	if len(block.Exercises) == 0 && strings.TrimSpace(block.Instruction) == "" {
 		return ""
 	}
@@ -135,6 +140,17 @@ func formatBlock(block program.DayBlock) string {
 		parts = append(parts, formatStandaloneExercise(ex))
 	}
 	return strings.Join(parts, "\n\n")
+}
+
+// formatNote renders a trainer note as plain escaped text with its line breaks.
+// It is not wrapped in italic or bold markers, so a multi-line note cannot leave
+// a marker unbalanced across lines.
+func formatNote(block program.DayBlock) string {
+	text := strings.TrimSpace(block.Instruction)
+	if text == "" {
+		return ""
+	}
+	return noteIcon + escapeTelegramMarkdown(text)
 }
 
 func formatStandaloneExercise(ex program.DayExercise) string {
@@ -193,7 +209,7 @@ func exerciseLetterCyrillic(i int) string {
 }
 
 func blockIsGroup(t program.BlockType) bool {
-	return t != "" && t != program.BlockTypeSingle
+	return t != "" && t != program.BlockTypeSingle && t != program.BlockTypeNote
 }
 
 func blockTypeHeading(t program.BlockType) string {

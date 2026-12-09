@@ -800,7 +800,12 @@ func TestProgramList_queryCountAndEquality(t *testing.T) {
 			FROM mentorix.program_week_days d
 			JOIN mentorix.program_weeks w ON w.id = d.week_id
 			WHERE w.program_id = $1
-			  AND EXISTS (SELECT 1 FROM mentorix.program_week_day_blocks b WHERE b.program_week_day_id = d.id)`,
+			  AND EXISTS (
+			    SELECT 1
+			    FROM mentorix.program_week_day_blocks b
+			    JOIN mentorix.program_week_day_block_exercises e ON e.program_week_day_block_id = b.id
+			    WHERE b.program_week_day_id = d.id
+			  )`,
 			id).Scan(&sqlTrainingDays); err != nil {
 			t.Fatalf("training days: %v", err)
 		}
@@ -993,5 +998,100 @@ func TestProgramAssignments_listMatchesPerRowOracle(t *testing.T) {
 	}
 	if none.LatestProgramVersionID != nil || none.Items == nil || len(none.Items) != 0 {
 		t.Fatalf("empty list = %+v, want non-nil empty items and no latest version", none)
+	}
+}
+
+// buildRestDaysProgram creates a draft whose week 1 has two training days and
+// several rest days: a notes-only day and, when withEmptyGroup is set, a day
+// whose only block is a group without exercises (a draft may hold one, a
+// published program may not).
+func (f *detailFixture) buildRestDaysProgram(t *testing.T, name string, withEmptyGroup bool) program.Detail {
+	t.Helper()
+	ctx := context.Background()
+
+	d, err := f.svc.Create(ctx, f.trainer)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	f.publishable(t, d.ID, name)
+	if len(d.Weeks) == 0 || len(d.Weeks[0].Days) < 4 {
+		t.Fatalf("a new program needs a week of at least four days, got %+v", d.Weeks)
+	}
+	week := d.Weeks[0]
+	d = f.addBlock(t, d, 0, 0, f.ex(0, "3", "10", ""))
+	if d, err = createNoteBlockStore(ctx, f.store, f.trainer, d.ID, week.ID, week.Days[1].ID, "Rest and stretch", 0); err != nil {
+		t.Fatalf("note-only day: %v", err)
+	}
+	d = f.addBlock(t, d, 0, 2, f.ex(1, "5", "5", ""))
+	if d, err = createNoteBlockStore(ctx, f.store, f.trainer, d.ID, week.ID, week.Days[2].ID, "Warm up first", 0); err != nil {
+		t.Fatalf("note beside an exercise: %v", err)
+	}
+	if withEmptyGroup {
+		if _, err := f.pool.Exec(ctx, `
+			INSERT INTO mentorix.program_week_day_blocks (program_week_day_id, block_type, sort_order)
+			VALUES ($1, $2, 1)`, week.Days[3].ID, string(program.BlockTypeSuperset)); err != nil {
+			t.Fatalf("empty group: %v", err)
+		}
+	}
+	if d, err = f.svc.Get(ctx, f.trainer, d.ID); err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	return d
+}
+
+// A training day is a day with at least one block that holds an exercise. The list
+// count (SQL for a draft, Go for a published program) must ignore notes-only days and
+// days with only an empty group, and the two paths must agree.
+func TestProgramList_trainingDaysCountIgnoresRestDays(t *testing.T) {
+	pool := NewPool(t)
+	ctx := context.Background()
+	f := newDetailFixture(t, pool, "list-rest-days")
+
+	draft := f.buildRestDaysProgram(t, "Rest Draft", true)
+	live := f.buildRestDaysProgram(t, "Rest Published", false)
+	if _, err := f.svc.Publish(ctx, f.trainer, live.ID); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	params, err := program.ParseListParams("1", "100", "name", "asc", "", "", "", "")
+	if err != nil {
+		t.Fatalf("ParseListParams: %v", err)
+	}
+	res, err := f.store.List(ctx, params)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	byID := map[uuid.UUID]program.Program{}
+	for _, it := range res.Items {
+		byID[it.ID] = it
+	}
+
+	// Both programs have two training days: the first and the third day.
+	for _, tc := range []struct {
+		name string
+		id   uuid.UUID
+	}{{"draft", draft.ID}, {"published", live.ID}} {
+		got, ok := byID[tc.id]
+		if !ok {
+			t.Fatalf("%s program missing from list", tc.name)
+		}
+		if got.TrainingDaysCount != 2 {
+			t.Fatalf("%s TrainingDaysCount = %d, want 2", tc.name, got.TrainingDaysCount)
+		}
+	}
+
+	weeks, err := oracleWeeks(ctx, sqlc.New(pool), draft.ID)
+	if err != nil {
+		t.Fatalf("oracle weeks: %v", err)
+	}
+	if got := program.CountTrainingDays(weeks); got != 2 {
+		t.Fatalf("CountTrainingDays(draft) = %d, want 2: Go and SQL disagree", got)
+	}
+	weeks, err = oracleWeeks(ctx, sqlc.New(pool), live.ID)
+	if err != nil {
+		t.Fatalf("oracle weeks: %v", err)
+	}
+	if got := program.CountTrainingDays(weeks); got != 2 {
+		t.Fatalf("CountTrainingDays(published) = %d, want 2", got)
 	}
 }

@@ -208,6 +208,8 @@ SELECT
       AND EXISTS (
         SELECT 1
         FROM mentorix.program_week_day_blocks b
+        INNER JOIN mentorix.program_week_day_block_exercises e
+          ON e.program_week_day_block_id = b.id
         WHERE b.program_week_day_id = d.id
       )
   )::int AS training_days_count
@@ -453,6 +455,8 @@ SELECT
     WHERE EXISTS (
       SELECT 1
       FROM mentorix.program_version_week_day_blocks b
+      INNER JOIN mentorix.program_version_week_day_block_exercises e
+        ON e.program_version_week_day_block_id = b.id
       WHERE b.program_version_week_day_id = d.id
     )
   )::int AS total_days,
@@ -462,6 +466,13 @@ SELECT
       FROM mentorix.client_workout_completions c
       WHERE c.completion_cycle_id = $2
         AND c.day_key = d.day_key
+        AND EXISTS (
+          SELECT 1
+          FROM mentorix.program_version_week_day_blocks b
+          INNER JOIN mentorix.program_version_week_day_block_exercises e
+            ON e.program_version_week_day_block_id = b.id
+          WHERE b.program_version_week_day_id = d.id
+        )
     )
   )::int AS completed_days
 FROM mentorix.program_version_weeks w
@@ -482,7 +493,7 @@ type ListCycleWeekProgressRow struct {
 	CompletedDays int32 `json:"completed_days"`
 }
 
-// Per week of the assigned version: training days (days with blocks)
+// Per week of the assigned version: training days (days with an exercise)
 // and how many of them are completed in the given cycle.
 func (q *Queries) ListCycleWeekProgress(ctx context.Context, arg ListCycleWeekProgressParams) ([]ListCycleWeekProgressRow, error) {
 	rows, err := q.db.Query(ctx, listCycleWeekProgress, arg.ProgramVersionID, arg.CompletionCycleID)
@@ -521,6 +532,8 @@ WHERE pv.program_id = $1
   AND EXISTS (
     SELECT 1
     FROM mentorix.program_version_week_day_blocks b
+    INNER JOIN mentorix.program_version_week_day_block_exercises e
+      ON e.program_version_week_day_block_id = b.id
     WHERE b.program_version_week_day_id = d.id
   )
 ORDER BY d.day_number ASC
@@ -536,7 +549,7 @@ type ListLatestVersionWeekTrainingDaysRow struct {
 	DayKey    pgtype.UUID `json:"day_key"`
 }
 
-// Training days (days with blocks) of week_number in the latest published version.
+// Training days (days with an exercise) of week_number in the latest published version.
 func (q *Queries) ListLatestVersionWeekTrainingDays(ctx context.Context, arg ListLatestVersionWeekTrainingDaysParams) ([]ListLatestVersionWeekTrainingDaysRow, error) {
 	rows, err := q.db.Query(ctx, listLatestVersionWeekTrainingDays, arg.ProgramID, arg.WeekNumber)
 	if err != nil {
@@ -579,6 +592,8 @@ SELECT
       AND EXISTS (
         SELECT 1
         FROM mentorix.program_version_week_day_blocks b
+        INNER JOIN mentorix.program_version_week_day_block_exercises e
+          ON e.program_version_week_day_block_id = b.id
         WHERE b.program_version_week_day_id = d.id
       )
   )::int AS total_training_days,
@@ -590,6 +605,13 @@ SELECT
         SELECT d2.day_key
         FROM mentorix.program_version_week_days d2
         WHERE d2.program_version_id = pa.program_version_id
+          AND EXISTS (
+            SELECT 1
+            FROM mentorix.program_version_week_day_blocks b2
+            INNER JOIN mentorix.program_version_week_day_block_exercises e2
+              ON e2.program_version_week_day_block_id = b2.id
+            WHERE b2.program_version_week_day_id = d2.id
+          )
       )
   )::int AS completed_days,
   (
@@ -814,6 +836,8 @@ WITH assignment_progress AS (
         AND EXISTS (
           SELECT 1
           FROM mentorix.program_version_week_day_blocks b
+          INNER JOIN mentorix.program_version_week_day_block_exercises e
+            ON e.program_version_week_day_block_id = b.id
           WHERE b.program_version_week_day_id = d.id
         )
     )::int AS total_days,
@@ -825,6 +849,13 @@ WITH assignment_progress AS (
           SELECT d2.day_key
           FROM mentorix.program_version_week_days d2
           WHERE d2.program_version_id = pa.program_version_id
+            AND EXISTS (
+              SELECT 1
+              FROM mentorix.program_version_week_day_blocks b2
+              INNER JOIN mentorix.program_version_week_day_block_exercises e2
+                ON e2.program_version_week_day_block_id = b2.id
+              WHERE b2.program_version_week_day_id = d2.id
+            )
         )
     )::int AS completed_days
   FROM mentorix.program_assignments pa
@@ -855,6 +886,8 @@ SELECT
       AND EXISTS (
         SELECT 1
         FROM mentorix.program_week_day_blocks b
+        INNER JOIN mentorix.program_week_day_block_exercises e
+          ON e.program_week_day_block_id = b.id
         WHERE b.program_week_day_id = d.id
       )
   )::int AS training_days_count,

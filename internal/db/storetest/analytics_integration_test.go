@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,11 +33,23 @@ type analyticsFixture struct {
 	versionID     uuid.UUID
 	cycleID       uuid.UUID
 	dayKeys       []uuid.UUID // training days of the version, week order
+	restDayKeys   []uuid.UUID // days of the version that are not training days and hold a block
 }
 
+// versionDayKind says what a seeded version day holds.
+type versionDayKind int
+
+const (
+	dayKindEmpty      versionDayKind = iota // no block
+	dayKindTraining                         // a single block with one exercise
+	dayKindNotesOnly                        // a note block only
+	dayKindEmptyBlock                       // a skill_work block without exercises
+)
+
 // seedAnalyticsFixture creates a trainer with a linked client, a program with
-// one frozen version (week 1: two training days; week 2: one training day and
-// one empty day) and three completions:
+// one frozen version (week 1: two training days and a notes-only day; week 2:
+// one training day, an empty day and a day with an exercise-less block) and
+// three completions:
 //   - day 1 of week 1, current cycle, 1 day ago
 //   - day 2 of week 1, current cycle, 10 days ago
 //   - old-cycle completion, 40 days ago
@@ -75,8 +89,10 @@ func seedAnalyticsFixture(t *testing.T, pool *pgxpool.Pool, emailPrefix string) 
 		t.Fatalf("version: %v", err)
 	}
 
-	var dayKeys []uuid.UUID
-	addDay := func(weekID pgtype.UUID, dayNumber int32, withBlock bool) uuid.UUID {
+	exerciseID := insertExercise(t, pool, trainerUserID, nil, false)
+
+	var dayKeys, restDayKeys []uuid.UUID
+	addDay := func(weekID pgtype.UUID, dayNumber int32, kind versionDayKind) uuid.UUID {
 		key := uuid.New()
 		day, err := q.InsertProgramVersionDay(ctx, sqlc.InsertProgramVersionDayParams{
 			ProgramVersionID:     version.ID,
@@ -88,14 +104,32 @@ func seedAnalyticsFixture(t *testing.T, pool *pgxpool.Pool, emailPrefix string) 
 		if err != nil {
 			t.Fatalf("version day: %v", err)
 		}
-		if withBlock {
-			if _, err := q.InsertProgramVersionDayBlock(ctx, sqlc.InsertProgramVersionDayBlockParams{
+		if kind != dayKindEmpty {
+			blockType, instruction := "single", ""
+			switch kind {
+			case dayKindNotesOnly:
+				blockType, instruction = "note", "Rest day, stretch"
+			case dayKindEmptyBlock:
+				blockType = "skill_work"
+			}
+			block, err := q.InsertProgramVersionDayBlock(ctx, sqlc.InsertProgramVersionDayBlockParams{
 				ProgramVersionWeekDayID: day.ID,
 				BlockKey:                pgconv.ToPGUUID(uuid.New()),
-				BlockType:               "single",
+				BlockType:               blockType,
+				Instruction:             instruction,
 				SortOrder:               1,
-			}); err != nil {
+			})
+			if err != nil {
 				t.Fatalf("version block: %v", err)
+			}
+			if kind == dayKindTraining {
+				if _, err := q.InsertProgramVersionDayExercise(ctx, sqlc.InsertProgramVersionDayExerciseParams{
+					ProgramVersionWeekDayBlockID: block.ID,
+					ExerciseID:                   pgconv.ToPGUUID(exerciseID),
+					SortOrder:                    1,
+				}); err != nil {
+					t.Fatalf("version exercise: %v", err)
+				}
 			}
 		}
 		return key
@@ -113,10 +147,12 @@ func seedAnalyticsFixture(t *testing.T, pool *pgxpool.Pool, emailPrefix string) 
 	if err != nil {
 		t.Fatalf("week2: %v", err)
 	}
-	dayKeys = append(dayKeys, addDay(week1.ID, 1, true))
-	dayKeys = append(dayKeys, addDay(week1.ID, 2, true))
-	dayKeys = append(dayKeys, addDay(week2.ID, 1, true))
-	addDay(week2.ID, 2, false) // empty day: not a training day
+	dayKeys = append(dayKeys, addDay(week1.ID, 1, dayKindTraining))
+	dayKeys = append(dayKeys, addDay(week1.ID, 2, dayKindTraining))
+	restDayKeys = append(restDayKeys, addDay(week1.ID, 3, dayKindNotesOnly))
+	dayKeys = append(dayKeys, addDay(week2.ID, 1, dayKindTraining))
+	addDay(week2.ID, 2, dayKindEmpty)
+	restDayKeys = append(restDayKeys, addDay(week2.ID, 3, dayKindEmptyBlock))
 
 	cycleID := uuid.New()
 	assignment, err := q.InsertProgramAssignment(ctx, sqlc.InsertProgramAssignmentParams{
@@ -170,6 +206,7 @@ func seedAnalyticsFixture(t *testing.T, pool *pgxpool.Pool, emailPrefix string) 
 		versionID:     pgconv.FromPGUUID(version.ID),
 		cycleID:       cycleID,
 		dayKeys:       dayKeys,
+		restDayKeys:   restDayKeys,
 	}
 }
 
@@ -556,5 +593,182 @@ func TestAnalyticsHandlers_GetClientSelfAnalytics(t *testing.T) {
 	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("blocked status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// completeRestDays records current-cycle completions of every rest day of the version, as
+// the data looks after a trainer turned a completed training day into a notes-only day.
+// Each copy of the "day one" completion keeps the history intact and gets a new day_key.
+func (fx analyticsFixture) completeRestDays(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	for i, key := range fx.restDayKeys {
+		if _, err := pool.Exec(context.Background(), `
+			INSERT INTO mentorix.client_workout_completions (
+				client_user_id, trainer_id, completed_at, program_id, program_version_id,
+				program_assignment_id, completion_cycle_id, day_key, week_number, day_number,
+				program_name, program_name_ru, day_snapshot, result_text, source
+			)
+			SELECT client_user_id, trainer_id, completed_at - interval '1 hour', program_id,
+				program_version_id, program_assignment_id, completion_cycle_id, $2, week_number,
+				day_number, program_name, program_name_ru, day_snapshot, $3, source
+			FROM mentorix.client_workout_completions
+			WHERE completion_cycle_id = $1 AND result_text = 'day one'`,
+			fx.cycleID, key, fmt.Sprintf("rest day %d", i+1)); err != nil {
+			t.Fatalf("rest day completion: %v", err)
+		}
+	}
+}
+
+// A completion of a day that is not a training day (a notes-only day, or a day whose block
+// has no exercise) stays in the history and in the activity counters, but it must not
+// count towards N of "N of M" anywhere, so N never exceeds M.
+func TestAnalytics_completionOfRestDayIsOutsideProgress(t *testing.T) {
+	pool := NewPool(t)
+	fx := seedAnalyticsFixture(t, pool, "an-rest")
+	fx.completeRestDays(t, pool)
+	svc := analytics.NewService(pool, "test-jwt-secret-at-least-32-chars-long")
+	ctx := context.Background()
+
+	client, err := svc.ClientAnalytics(ctx, fx.trainerUserID, fx.clientUserID)
+	if err != nil {
+		t.Fatalf("ClientAnalytics: %v", err)
+	}
+	ca := client.CurrentAssignment
+	if ca == nil {
+		t.Fatal("current_assignment should be set")
+	}
+	if ca.Progress.CompletedDays != 2 || ca.Progress.TotalTrainingDays != 3 {
+		t.Fatalf("progress = %+v, want 2 of 3 with rest days ignored", ca.Progress)
+	}
+	if len(ca.Progress.Weeks) != 2 {
+		t.Fatalf("weeks = %+v", ca.Progress.Weeks)
+	}
+	if w := ca.Progress.Weeks[0]; w.TotalDays != 2 || w.CompletedDays != 2 {
+		t.Fatalf("week1 = %+v, want 2 of 2", w)
+	}
+	if w := ca.Progress.Weeks[1]; w.TotalDays != 1 || w.CompletedDays != 0 {
+		t.Fatalf("week2 = %+v, want 0 of 1", w)
+	}
+	// Activity is not touched: five completions, the two new ones are recent.
+	if client.Activity.TotalCompletions != 5 {
+		t.Fatalf("total completions = %d, want 5", client.Activity.TotalCompletions)
+	}
+
+	params, err := analytics.ParseCompletionsParams("1", "10", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := svc.ClientCompletions(ctx, fx.trainerUserID, fx.clientUserID, params)
+	if err != nil {
+		t.Fatalf("ClientCompletions: %v", err)
+	}
+	if history.Pagination.Total != 5 {
+		t.Fatalf("history total = %d, want 5: completions must stay listed", history.Pagination.Total)
+	}
+	listed := 0
+	for _, item := range history.Items {
+		if strings.HasPrefix(item.ResultText, "rest day") {
+			listed++
+		}
+	}
+	if listed != 2 {
+		t.Fatalf("rest day completions listed = %d, want 2", listed)
+	}
+
+	programs, err := svc.ProgramsAnalytics(ctx, fx.trainerUserID, mustProgramsParams(t))
+	if err != nil {
+		t.Fatalf("ProgramsAnalytics: %v", err)
+	}
+	if len(programs.Items) != 1 {
+		t.Fatalf("programs = %+v", programs.Items)
+	}
+	if avg := programs.Items[0].AvgCompletionPercent; avg == nil || *avg != 66.7 {
+		t.Fatalf("avg percent = %v, want 66.7", avg)
+	}
+
+	detail, err := svc.ProgramAnalytics(ctx, fx.trainerUserID, fx.programID)
+	if err != nil {
+		t.Fatalf("ProgramAnalytics: %v", err)
+	}
+	if len(detail.Clients) != 1 {
+		t.Fatalf("clients = %+v", detail.Clients)
+	}
+	if cl := detail.Clients[0]; cl.CompletedDays != 2 || cl.TotalTrainingDays != 3 || cl.CompletionPercent != 66.7 {
+		t.Fatalf("client row = %+v, want 2 of 3", cl)
+	}
+
+	// The matrix lists training days only, so rest day columns never appear.
+	week1, err := svc.ProgramWeekResults(ctx, fx.trainerUserID, fx.programID, 1)
+	if err != nil {
+		t.Fatalf("week1: %v", err)
+	}
+	if len(week1.Days) != 2 || week1.Summary.TotalTrainingSlots != 2 {
+		t.Fatalf("week1 days = %+v summary = %+v, want the two training days", week1.Days, week1.Summary)
+	}
+	if cl := week1.Clients[0]; cl.TotalDays != 2 || cl.CompletedDays != 2 {
+		t.Fatalf("week1 client = %+v, want 2 of 2", cl)
+	}
+	week2, err := svc.ProgramWeekResults(ctx, fx.trainerUserID, fx.programID, 2)
+	if err != nil {
+		t.Fatalf("week2: %v", err)
+	}
+	if len(week2.Days) != 1 {
+		t.Fatalf("week2 days = %+v, want the one training day", week2.Days)
+	}
+}
+
+func mustProgramsParams(t *testing.T) analytics.ProgramsParams {
+	t.Helper()
+	params, err := analytics.ParseProgramsParams("1", "10", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return params
+}
+
+// The working-copy training day count of the programs list and of the program header ignores
+// a notes-only day and a day whose only block is an empty group.
+func TestAnalytics_workingCopyTrainingDaysIgnoreRestDays(t *testing.T) {
+	pool := NewPool(t)
+	fx := seedAnalyticsFixture(t, pool, "an-wc")
+	svc := analytics.NewService(pool, "test-jwt-secret-at-least-32-chars-long")
+	store := program.NewStore(pool)
+	ctx := context.Background()
+
+	detail, err := store.GetDetail(ctx, fx.programID)
+	if err != nil {
+		t.Fatalf("GetDetail: %v", err)
+	}
+	week := detail.Weeks[0]
+	if len(week.Days) < 4 {
+		t.Fatalf("working copy has %d days, want at least 4", len(week.Days))
+	}
+	exerciseID := insertExercise(t, pool, fx.trainerUserID, nil, false)
+	if _, err := createSingleBlockStore(ctx, store, fx.trainerUserID, detail.ID, week.ID, week.Days[0].ID,
+		program.DayExerciseInput{ExerciseID: exerciseID}); err != nil {
+		t.Fatalf("exercise block: %v", err)
+	}
+	if _, err := createNoteBlockStore(ctx, store, fx.trainerUserID, detail.ID, week.ID, week.Days[1].ID, "Rest day", 0); err != nil {
+		t.Fatalf("note block: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO mentorix.program_week_day_blocks (program_week_day_id, block_type, sort_order)
+		VALUES ($1, 'superset', 1)`, week.Days[2].ID); err != nil {
+		t.Fatalf("empty group: %v", err)
+	}
+
+	got, err := svc.ProgramAnalytics(ctx, fx.trainerUserID, fx.programID)
+	if err != nil {
+		t.Fatalf("ProgramAnalytics: %v", err)
+	}
+	if got.Program.TrainingDaysCount != 1 {
+		t.Fatalf("header training_days_count = %d, want 1", got.Program.TrainingDaysCount)
+	}
+	list, err := svc.ProgramsAnalytics(ctx, fx.trainerUserID, mustProgramsParams(t))
+	if err != nil {
+		t.Fatalf("ProgramsAnalytics: %v", err)
+	}
+	if len(list.Items) != 1 || list.Items[0].TrainingDaysCount != 1 {
+		t.Fatalf("programs list = %+v, want training_days_count 1", list.Items)
 	}
 }

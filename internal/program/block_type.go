@@ -15,6 +15,8 @@ const (
 	BlockTypeConditioning  BlockType = "conditioning"
 	BlockTypeGymnastics    BlockType = "gymnastics"
 	BlockTypeWeightlifting BlockType = "weightlifting"
+	// BlockTypeNote is a free-text block of the trainer. It has no exercises and no settings.
+	BlockTypeNote BlockType = "note"
 )
 
 // blockRule says which format settings a block type accepts and whether its
@@ -42,7 +44,7 @@ func (t BlockType) rule() (r blockRule, ok bool) {
 		return blockRule{noSets: true, rounds: true, timeCapSec: true}, true
 	case BlockTypeIntervals:
 		return blockRule{noSets: true, rounds: true, workSec: true, restSec: true}, true
-	case BlockTypeChipper:
+	case BlockTypeChipper, BlockTypeNote:
 		return blockRule{noSets: true}, true
 	default:
 		return blockRule{}, false
@@ -54,8 +56,9 @@ func (t BlockType) valid() bool {
 	return ok
 }
 
+// isGroup reports whether the type is a group of exercises: neither a single block nor a note.
 func (t BlockType) isGroup() bool {
-	return t != BlockTypeSingle
+	return t != BlockTypeSingle && t != BlockTypeNote
 }
 
 // allowsSets reports whether exercises of a block of this type may carry sets.
