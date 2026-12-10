@@ -29,6 +29,7 @@ func TestMountRoutes_unknownPathsAnswer404(t *testing.T) {
 		{"protected sticker delete without token", http.MethodDelete, "/client/stickers/2026-12-09", http.StatusUnauthorized},
 		{"protected completions list without token", http.MethodGet, "/client/completions?from=2026-12-01T00:00:00Z&to=2026-12-31T00:00:00Z", http.StatusUnauthorized},
 		{"protected completion without token", http.MethodGet, "/client/completions/11111111-1111-1111-1111-111111111111", http.StatusUnauthorized},
+		{"app config stays open", http.MethodGet, "/app/config", http.StatusOK},
 		{"health stays open", http.MethodGet, "/health", http.StatusOK},
 	}
 	for _, tt := range tests {

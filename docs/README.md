@@ -15,6 +15,7 @@
 | Document | Area |
 | -------- | ---- |
 | [features/health.md](features/health.md) | Health probes |
+| [features/app-config.md](features/app-config.md) | Minimum app versions and feature flags for the apps |
 | [features/auth.md](features/auth.md) | Authentication |
 | [features/account-deletion.md](features/account-deletion.md) | Deleting a client's own account |
 | [features/exercises.md](features/exercises.md) | Exercise catalog |

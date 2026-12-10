@@ -10,6 +10,7 @@ Lists only **implemented** features, aligned with code. Plans are added as work 
 | Per-client block visibility (`block_key`, client list on block) | [features/program-block-visibility.md](features/program-block-visibility.md) |
 | Trainer notes in a program day (`note` block; a day without exercises is a rest day in the bot, the app and analytics) | [features/program-blocks.md](features/program-blocks.md) |
 | Infrastructure (health, config, slog, CORS, proxy) | [features/health.md](features/health.md), [architecture.md](architecture.md) |
+| Public app config (`GET /app/config`: minimum app versions and feature flags from env, no database) | [features/app-config.md](features/app-config.md) |
 | Auth (refresh, logout, me, rate limit) | [features/auth.md](features/auth.md) |
 | Google and Apple sign-in for the mobile app (client account, refresh token in the body, Apple return address for Android) | [features/auth.md](features/auth.md) |
 | Become a trainer (`POST /auth/me/trainer`: trainer role next to `client`, accepted terms version and time) | [features/auth.md](features/auth.md) |
