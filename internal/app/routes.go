@@ -12,6 +12,7 @@ import (
 
 	"mentorix-backend/internal/admin"
 	"mentorix-backend/internal/analytics"
+	"mentorix-backend/internal/appconfig"
 	"mentorix-backend/internal/auth"
 	"mentorix-backend/internal/clientcompletion"
 	"mentorix-backend/internal/clientsticker"
@@ -61,6 +62,7 @@ func Mount(e *echo.Echo, d Deps) Result {
 	cfg := d.Config
 	health.RegisterLiveness(e, cfg.GitCommit)
 	health.RegisterReady(e, d.Pool, d.Redis)
+	appconfig.Register(e, cfg)
 
 	if d.Pool == nil && !d.RouteDiscovery {
 		if d.Logger != nil {

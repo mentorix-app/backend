@@ -474,3 +474,136 @@ func TestLoad_bffSharedSecret(t *testing.T) {
 		})
 	}
 }
+
+func TestLoad_appConfigDefaults(t *testing.T) {
+	setMinimalEnv(t)
+	for _, k := range []string{
+		"MIN_SUPPORTED_VERSION_IOS", "MIN_SUPPORTED_VERSION_ANDROID",
+		"FLAG_ARENA_ENABLED", "FLAG_HEALTH_ENABLED", "FLAG_TIMERS_ENABLED", "FLAG_STICKERS_ENABLED",
+	} {
+		t.Setenv(k, "")
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.MinSupportedVersionIOS != "0.0.0" || cfg.MinSupportedVersionAndroid != "0.0.0" {
+		t.Errorf("versions = %q, %q, want 0.0.0", cfg.MinSupportedVersionIOS, cfg.MinSupportedVersionAndroid)
+	}
+	if !cfg.FlagArenaEnabled || !cfg.FlagHealthEnabled || !cfg.FlagTimersEnabled || !cfg.FlagStickersEnabled {
+		t.Errorf("flags = %v %v %v %v, want all true",
+			cfg.FlagArenaEnabled, cfg.FlagHealthEnabled, cfg.FlagTimersEnabled, cfg.FlagStickersEnabled)
+	}
+}
+
+func TestLoad_minSupportedVersion(t *testing.T) {
+	tests := []struct {
+		name    string
+		raw     string
+		want    string
+		wantErr bool
+	}{
+		{"valid", "1.2.3", "1.2.3", false},
+		{"valid with spaces", " 10.20.30 ", "10.20.30", false},
+		{"blank is default", " ", "0.0.0", false},
+		{"v prefix", "v1.0.0", "", true},
+		{"two parts", "1.0", "", true},
+		{"prerelease", "1.0.0-beta", "", true},
+		{"four parts", "1.0.0.0", "", true},
+		{"letters", "a.b.c", "", true},
+		{"signed part", "1.+2.3", "", true},
+	}
+	for _, key := range []string{"MIN_SUPPORTED_VERSION_IOS", "MIN_SUPPORTED_VERSION_ANDROID"} {
+		for _, tt := range tests {
+			t.Run(key+"/"+tt.name, func(t *testing.T) {
+				setMinimalEnv(t)
+				t.Setenv("MIN_SUPPORTED_VERSION_IOS", "")
+				t.Setenv("MIN_SUPPORTED_VERSION_ANDROID", "")
+				t.Setenv(key, tt.raw)
+				cfg, err := Load()
+				if tt.wantErr {
+					if err == nil {
+						t.Fatal("expected error")
+					}
+					want := "config: " + key + " must be MAJOR.MINOR.PATCH, got"
+					if !strings.Contains(err.Error(), want) {
+						t.Fatalf("error = %q, want it to contain %q", err, want)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("Load: %v", err)
+				}
+				got := cfg.MinSupportedVersionIOS
+				if key == "MIN_SUPPORTED_VERSION_ANDROID" {
+					got = cfg.MinSupportedVersionAndroid
+				}
+				if got != tt.want {
+					t.Fatalf("version = %q, want %q", got, tt.want)
+				}
+			})
+		}
+	}
+}
+
+func TestLoad_featureFlags(t *testing.T) {
+	keys := []string{"FLAG_ARENA_ENABLED", "FLAG_HEALTH_ENABLED", "FLAG_TIMERS_ENABLED", "FLAG_STICKERS_ENABLED"}
+	pick := func(cfg Config, key string) bool {
+		switch key {
+		case "FLAG_ARENA_ENABLED":
+			return cfg.FlagArenaEnabled
+		case "FLAG_HEALTH_ENABLED":
+			return cfg.FlagHealthEnabled
+		case "FLAG_TIMERS_ENABLED":
+			return cfg.FlagTimersEnabled
+		default:
+			return cfg.FlagStickersEnabled
+		}
+	}
+	tests := []struct {
+		name    string
+		raw     string
+		want    bool
+		wantErr bool
+	}{
+		{"unset is true", "", true, false},
+		{"blank is true", " ", true, false},
+		{"true", "true", true, false},
+		{"TRUE", "TRUE", true, false},
+		{"1", "1", true, false},
+		{"false", "false", false, false},
+		{"0", "0", false, false},
+		{"padded false", " false ", false, false},
+		{"yes", "yes", false, true},
+		{"junk", "maybe", false, true},
+	}
+	for _, key := range keys {
+		for _, tt := range tests {
+			t.Run(key+"/"+tt.name, func(t *testing.T) {
+				setMinimalEnv(t)
+				for _, k := range keys {
+					t.Setenv(k, "")
+				}
+				t.Setenv(key, tt.raw)
+				cfg, err := Load()
+				if tt.wantErr {
+					if err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), "must be a boolean") {
+						t.Fatalf("error = %v, want it to name %s and say it must be a boolean", err, key)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("Load: %v", err)
+				}
+				if got := pick(cfg, key); got != tt.want {
+					t.Fatalf("%s = %v, want %v", key, got, tt.want)
+				}
+				for _, other := range keys {
+					if other != key && !pick(cfg, other) {
+						t.Fatalf("%s changed with %s", other, key)
+					}
+				}
+			})
+		}
+	}
+}

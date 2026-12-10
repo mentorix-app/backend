@@ -7,6 +7,7 @@ import (
 
 	"mentorix-backend/internal/admin"
 	"mentorix-backend/internal/analytics"
+	"mentorix-backend/internal/appconfig"
 	"mentorix-backend/internal/auth"
 	"mentorix-backend/internal/clientcompletion"
 	"mentorix-backend/internal/clientsticker"
@@ -30,6 +31,9 @@ func schemaBindings() []schemaBinding {
 		{name: "QuotaExceededError", typ: reflect.TypeOf(subscription.QuotaErrorBody{})},
 		{name: "HealthStatus", typ: reflect.TypeOf(health.LivenessResponse{})},
 		{name: "ReadyResponse", typ: reflect.TypeOf(health.ReadyResponse{})},
+		{name: "AppConfig", typ: reflect.TypeOf(appconfig.Response{})},
+		{name: "AppConfigMinSupportedVersion", typ: reflect.TypeOf(appconfig.MinSupportedVersion{})},
+		{name: "AppConfigFlags", typ: reflect.TypeOf(appconfig.Flags{})},
 		{name: "IDTokenRequest", typ: reflect.TypeOf(auth.IDTokenRequest{})},
 		{name: "AppleSignInRequest", typ: reflect.TypeOf(auth.AppleSignInRequest{})},
 		{name: "DeleteAccountRequest", typ: reflect.TypeOf(auth.DeleteAccountRequest{})},

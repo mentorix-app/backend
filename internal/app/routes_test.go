@@ -104,7 +104,7 @@ func TestMount_withoutPoolServesOnlyHealthAndWarns(t *testing.T) {
 	})
 
 	got := strings.Join(routeSet(e), ",")
-	if want := "GET /health,GET /health/ready"; got != want {
+	if want := "GET /app/config,GET /health,GET /health/ready"; got != want {
 		t.Fatalf("routes = %s, want %s", got, want)
 	}
 	if res.Notifier != nil || res.TrainerClient != nil {

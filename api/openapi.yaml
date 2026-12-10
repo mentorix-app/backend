@@ -28,6 +28,7 @@ servers:
 
 tags:
   - name: health
+  - name: app
   - name: auth
   - name: admin
   - name: exercises
@@ -68,6 +69,32 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReadyResponse"
+
+  /app/config:
+    get:
+      tags: [app]
+      summary: Minimum supported app versions and feature flags
+      description: >
+        Public; no token needed. Values come from the server environment
+        (`MIN_SUPPORTED_VERSION_IOS`, `MIN_SUPPORTED_VERSION_ANDROID`,
+        `FLAG_ARENA_ENABLED`, `FLAG_HEALTH_ENABLED`, `FLAG_TIMERS_ENABLED`,
+        `FLAG_STICKERS_ENABLED`) and change with a deploy. A minimum version
+        that is not set is `0.0.0` (no app build is refused); a flag that is
+        not set is `true`.
+      operationId: getAppConfig
+      responses:
+        "200":
+          description: Current app configuration
+          headers:
+            Cache-Control:
+              description: Always `public, max-age=300`
+              schema:
+                type: string
+                example: public, max-age=300
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppConfig"
 
   /auth/google:
     post:
@@ -3142,6 +3169,42 @@ components:
           type: string
           description: Git commit the running binary was deployed from. Omitted when the deploy platform does not provide it (for example local runs). Not returned by /health/ready.
           example: 0123abcd4567ef890123abcd4567ef890123abcd
+
+    AppConfig:
+      type: object
+      required: [min_supported_version, flags]
+      properties:
+        min_supported_version:
+          $ref: "#/components/schemas/AppConfigMinSupportedVersion"
+        flags:
+          $ref: "#/components/schemas/AppConfigFlags"
+
+    AppConfigMinSupportedVersion:
+      type: object
+      description: Oldest app build per platform that may still run; older builds must update.
+      required: [ios, android]
+      properties:
+        ios:
+          type: string
+          pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+          example: 1.4.0
+        android:
+          type: string
+          pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+          example: 1.4.0
+
+    AppConfigFlags:
+      type: object
+      required: [arena_enabled, health_enabled, timers_enabled, stickers_enabled]
+      properties:
+        arena_enabled:
+          type: boolean
+        health_enabled:
+          type: boolean
+        timers_enabled:
+          type: boolean
+        stickers_enabled:
+          type: boolean
 
     ReadyResponse:
       type: object

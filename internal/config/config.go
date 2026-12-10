@@ -67,7 +67,19 @@ type Config struct {
 	// BFFSharedSecret is shared with the dashboard's server. Empty disables
 	// forwarding of the browser address.
 	BFFSharedSecret string
+	// MinSupportedVersionIOS and MinSupportedVersionAndroid are MAJOR.MINOR.PATCH
+	// strings served by GET /app/config; older app builds must update.
+	MinSupportedVersionIOS     string
+	MinSupportedVersionAndroid string
+	// Flag*Enabled are the feature flags served by GET /app/config.
+	FlagArenaEnabled    bool
+	FlagHealthEnabled   bool
+	FlagTimersEnabled   bool
+	FlagStickersEnabled bool
 }
+
+// DefaultMinSupportedVersion is served when no minimum version is configured.
+const DefaultMinSupportedVersion = "0.0.0"
 
 func (c Config) AccessTokenTTL() time.Duration {
 	return time.Duration(c.AccessTTLMinutes) * time.Minute
@@ -125,6 +137,31 @@ func Load() (Config, error) {
 		inviteDays = 7
 	}
 
+	minIOS, err := minVersionFromEnv("MIN_SUPPORTED_VERSION_IOS")
+	if err != nil {
+		return Config{}, err
+	}
+	minAndroid, err := minVersionFromEnv("MIN_SUPPORTED_VERSION_ANDROID")
+	if err != nil {
+		return Config{}, err
+	}
+	flagArena, err := flagFromEnv("FLAG_ARENA_ENABLED")
+	if err != nil {
+		return Config{}, err
+	}
+	flagHealth, err := flagFromEnv("FLAG_HEALTH_ENABLED")
+	if err != nil {
+		return Config{}, err
+	}
+	flagTimers, err := flagFromEnv("FLAG_TIMERS_ENABLED")
+	if err != nil {
+		return Config{}, err
+	}
+	flagStickers, err := flagFromEnv("FLAG_STICKERS_ENABLED")
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
 		AppEnv:             appEnv,
 		Port:               port,
@@ -157,6 +194,13 @@ func Load() (Config, error) {
 		AppleTeamID:            strings.TrimSpace(os.Getenv("APPLE_TEAM_ID")),
 		AppleKeyID:             strings.TrimSpace(os.Getenv("APPLE_KEY_ID")),
 		BFFSharedSecret:        strings.TrimSpace(os.Getenv("BFF_SHARED_SECRET")),
+
+		MinSupportedVersionIOS:     minIOS,
+		MinSupportedVersionAndroid: minAndroid,
+		FlagArenaEnabled:           flagArena,
+		FlagHealthEnabled:          flagHealth,
+		FlagTimersEnabled:          flagTimers,
+		FlagStickersEnabled:        flagStickers,
 	}
 
 	if cfg.AppEnv != AppEnvDevelopment {
@@ -219,6 +263,33 @@ func sameSiteFromEnv(raw string) (http.SameSite, error) {
 	default:
 		return http.SameSiteDefaultMode, fmt.Errorf("config: REFRESH_COOKIE_SAMESITE must be lax, strict, or none, got %q", raw)
 	}
+}
+
+var versionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+
+// minVersionFromEnv reads a MAJOR.MINOR.PATCH version; unset means no minimum.
+func minVersionFromEnv(key string) (string, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return DefaultMinSupportedVersion, nil
+	}
+	if !versionPattern.MatchString(raw) {
+		return "", fmt.Errorf("config: %s must be MAJOR.MINOR.PATCH, got %q", key, raw)
+	}
+	return raw, nil
+}
+
+// flagFromEnv reads a boolean feature flag; unset means enabled.
+func flagFromEnv(key string) (bool, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return true, nil
+	}
+	v, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("config: %s must be a boolean, got %q", key, raw)
+	}
+	return v, nil
 }
 
 func intFromEnv(key string, defaultVal int) int {
