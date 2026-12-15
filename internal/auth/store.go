@@ -309,6 +309,10 @@ type UserProfile struct {
 	Roles     []string
 	// TelegramLinked is true when the account has a Telegram sign-in.
 	TelegramLinked bool
+	// AvatarFilePath is the Telegram file path of the user's photo, "" when there is none.
+	AvatarFilePath string
+	// AvatarEtag is the etag of the uploaded photo, "" when there is none.
+	AvatarEtag string
 }
 
 func (s *Store) UserProfile(ctx context.Context, userID uuid.UUID) (UserProfile, error) {
@@ -339,6 +343,8 @@ func (s *Store) UserProfile(ctx context.Context, userID uuid.UUID) (UserProfile,
 		CreatedAt:      row.CreatedAt.UTC(),
 		Roles:          roles,
 		TelegramLinked: err == nil,
+		AvatarFilePath: row.AvatarFilePath,
+		AvatarEtag:     row.AvatarEtag,
 	}, nil
 }
 

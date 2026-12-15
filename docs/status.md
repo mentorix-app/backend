@@ -29,6 +29,8 @@ Lists only **implemented** features, aligned with code. Plans are added as work 
 | Client app: program from one trainer, mark a day done, stats by token (`GET /client/trainers/{trainer_id}/program`, `.../completions`, `.../analytics`; source `app`) | [features/client-app.md](features/client-app.md) |
 | Client completion history: marks from all trainers and both sources by date range, one mark by id (`GET /client/completions`, `GET /client/completions/{completion_id}`) | [features/client-app.md](features/client-app.md) |
 | Client day stickers: a personal note per calendar day, list by range, only the author sees it | [features/client-stickers.md](features/client-stickers.md) |
+| Profile photo: upload from the app (`PUT`/`DELETE /client/avatar`), signed photo links with the Telegram photo as fallback, admin removal | [features/user-avatar.md](features/user-avatar.md) |
+| Client sharing of health data with a trainer (`PATCH /client/trainers/{trainer_id}/sharing`, `shares_health` in `GET /client/trainers`) | [features/client-app.md](features/client-app.md) |
 | Trainer responses to workout results (comment + push to Telegram) | [features/workout-comments.md](features/workout-comments.md) |
 | OpenAPI contract + apicheck | [architecture.md](architecture.md), `api/openapi.yaml` |
 | Error body with a stable `code` next to `message` on every error except the `503` of `GET /health/ready` (status-based default, specific codes for sign-in, Telegram link, invites, program assignment, analytics, quota) | [features/auth.md](features/auth.md), [features/trainer-invites.md](features/trainer-invites.md), [features/subscriptions.md](features/subscriptions.md), [api-endpoints.md](../.claude/rules/api-endpoints.md) |
@@ -37,5 +39,5 @@ Lists only **implemented** features, aligned with code. Plans are added as work 
 | Render stage (Blueprint) | [environments.md](environments.md), [`render.yaml`](../render.yaml) |
 | Garbage cleanup (one-row assignments, auto version purge, orphaned block visibility rules, invites, stale Redis, janitor) | [features/garbage-cleanup.md](features/garbage-cleanup.md) |
 
-_Migrations: version 38 (`./scripts/migrate-check.sh`)._
+_Migrations: version 39 (`./scripts/migrate-check.sh`)._
 

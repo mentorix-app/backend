@@ -17,6 +17,8 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"mentorix-backend/internal/auth"
+	"mentorix-backend/internal/avatar"
+	"mentorix-backend/internal/avatarhttp"
 	"mentorix-backend/internal/db/pgconv"
 	"mentorix-backend/internal/db/sqlc"
 	"mentorix-backend/internal/exercise"
@@ -678,7 +680,7 @@ func TestTrainerClient_listIncludesAvatarURL(t *testing.T) {
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
 	}, trainerclient.NewMemoryActiveTrainerStore(), nil,
-		trainerclient.WithAvatarSupport(jwtSecret, "123:test-token", nil),
+		trainerclient.WithAvatarSupport(jwtSecret, nil),
 	)
 
 	invite, err := svc.CreateInvite(ctx, trainerUserID)
@@ -714,21 +716,21 @@ func TestTrainerClient_listIncludesAvatarURL(t *testing.T) {
 		t.Fatalf("avatar_url = %q", list.Items[0].AvatarURL)
 	}
 
-	h := trainerclient.NewHandlers(svc, pool, jwtSecret)
+	h := avatarhttp.NewHandlers(avatar.NewService(pool, jwtSecret), jwtSecret, "123:test-token", nil)
 	e := echo.New()
 	req := httptest.NewRequest(http.MethodGet, list.Items[0].AvatarURL, nil)
 	rec := httptest.NewRecorder()
 	echoCtx := e.NewContext(req, rec)
-	echoCtx.SetParamNames("client_user_id")
+	echoCtx.SetParamNames("user_id")
 	echoCtx.SetParamValues(result.UserID.String())
 
-	err = h.GetClientAvatar(echoCtx)
+	err = h.GetUserAvatar(echoCtx)
 	if err == nil {
 		t.Fatal("expected error without real Telegram file")
 	}
 	he, ok := err.(*echo.HTTPError)
 	if !ok || (he.Code != http.StatusBadGateway && he.Code != http.StatusNotFound) {
-		t.Fatalf("GetClientAvatar error = %v, want 404 or 502", err)
+		t.Fatalf("GetUserAvatar error = %v, want 404 or 502", err)
 	}
 }
 
@@ -754,7 +756,7 @@ func TestTrainerClient_refreshTelegramAvatar(t *testing.T) {
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
 	}, trainerclient.NewMemoryActiveTrainerStore(), nil,
-		trainerclient.WithAvatarSupport("test-jwt-secret-at-least-32-chars-long", "token", integrationPhotos{path: "photos/refreshed.jpg"}),
+		trainerclient.WithAvatarSupport("test-jwt-secret-at-least-32-chars-long", integrationPhotos{path: "photos/refreshed.jpg"}),
 	)
 
 	invite, err := svc.CreateInvite(ctx, trainerUserID)

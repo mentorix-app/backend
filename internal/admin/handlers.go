@@ -2,6 +2,7 @@ package admin
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -17,10 +18,17 @@ type Handlers struct {
 	svc       *Service
 	jwtSecret string
 	pool      *pgxpool.Pool
+	logger    *slog.Logger
 }
 
 func NewHandlers(svc *Service, pool *pgxpool.Pool, jwtSecret string) *Handlers {
 	return &Handlers{svc: svc, pool: pool, jwtSecret: jwtSecret}
+}
+
+// WithLogger sets where moderation actions are logged. Without it nothing is logged.
+func (h *Handlers) WithLogger(l *slog.Logger) *Handlers {
+	h.logger = l
+	return h
 }
 
 func (h *Handlers) Mount(e *echo.Echo) {
@@ -30,6 +38,7 @@ func (h *Handlers) Mount(e *echo.Echo) {
 	)
 	g.PUT("/trainers/:user_id/plan", h.GrantPlan)
 	g.DELETE("/trainers/:user_id/plan", h.RevokePlan)
+	g.DELETE("/users/:user_id/avatar", h.RemoveAvatar)
 }
 
 type GrantPlanRequest struct {
@@ -67,6 +76,24 @@ func (h *Handlers) RevokePlan(c echo.Context) error {
 		return planHTTPError(err)
 	}
 	return c.JSON(http.StatusOK, planResponse{UserID: targetUserID.String(), Subscription: sub})
+}
+
+// RemoveAvatar deletes the photo a user uploaded, as moderation. It answers 204 also when
+// the user has none.
+func (h *Handlers) RemoveAvatar(c echo.Context) error {
+	targetUserID, err := uuid.Parse(c.Param("user_id"))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, httpx.MsgInvalidUserID)
+	}
+	if err := h.svc.RemoveAvatar(c.Request().Context(), targetUserID); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, httpx.MsgInternal).SetInternal(err)
+	}
+	if h.logger != nil {
+		adminID, _ := auth.UserIDFromContext(c)
+		h.logger.InfoContext(c.Request().Context(), "admin removed a user's uploaded avatar",
+			"admin_user_id", adminID, "target_user_id", targetUserID)
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 func planHTTPError(err error) *echo.HTTPError {

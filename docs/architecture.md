@@ -16,7 +16,7 @@
 | Deployment | Render Blueprint ([`render.yaml`](../render.yaml)): stage from `main`; CI-gated Deploy Hook |
 | Logs | `log/slog`, request ID |
 
-Migrations: version **38**, checked by `./scripts/migrate-check.sh`.
+Migrations: version **39**, checked by `./scripts/migrate-check.sh`.
 
 ## Layout
 
@@ -35,3 +35,5 @@ api/openapi.yaml   — REST contract
 **Telegram SDK:** `github.com/go-telegram-bot-api/telegram-bot-api/v5` is the de facto Go standard; alternatives are `telebot` (higher level) or raw HTTP (too low level).
 
 **ID token verification:** `github.com/coreos/go-oidc/v3` checks signature, issuer and expiry of provider ID tokens, and the code matches the audience against `GOOGLE_CLIENT_IDS`. Alternatives were `google.golang.org/api/idtoken` (Google only, large dependency tree) and `golang-jwt` with a hand-written key fetch (more own code). go-oidc also fits Apple sign-in.
+
+**Image processing:** profile photos are decoded and encoded with the standard library (`image/jpeg`, `image/png`) and scaled with `golang.org/x/image/draw`. Alternatives: `github.com/disintegration/imaging` (last commit 2020-12-18, last tag v1.6.2) and `github.com/h2non/bimg` (needs cgo and the libvips system library, which the build would have to provide). The chosen pair needs neither cgo nor a system package. Details in [features/user-avatar.md](features/user-avatar.md).

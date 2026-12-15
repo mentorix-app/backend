@@ -74,8 +74,8 @@ func TestClientListTrainers_success(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][]map[string]any{"items": {
-		{"trainer_id": first.TrainerID.String(), "trainer_display_name": "Anna", "linked_at": "2026-10-11T09:30:00Z", "avatar_url": "", "program_summary": nil},
-		{"trainer_id": second.TrainerID.String(), "trainer_display_name": "Boris", "linked_at": "2026-09-01T18:00:00Z", "avatar_url": "", "program_summary": nil},
+		{"trainer_id": first.TrainerID.String(), "trainer_display_name": "Anna", "linked_at": "2026-10-11T09:30:00Z", "avatar_url": "", "shares_health": false, "program_summary": nil},
+		{"trainer_id": second.TrainerID.String(), "trainer_display_name": "Boris", "linked_at": "2026-09-01T18:00:00Z", "avatar_url": "", "shares_health": false, "program_summary": nil},
 	}}
 	if !reflect.DeepEqual(raw, want) {
 		t.Fatalf("body = %v, want exactly %v", raw, want)

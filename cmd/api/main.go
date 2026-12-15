@@ -14,6 +14,7 @@ import (
 
 	"mentorix-backend/internal/analytics"
 	"mentorix-backend/internal/app"
+	"mentorix-backend/internal/avatarhttp"
 	"mentorix-backend/internal/config"
 	"mentorix-backend/internal/health"
 	apphttp "mentorix-backend/internal/http"
@@ -82,7 +83,8 @@ func main() {
 	e.Use(apphttp.RequestLog(logger))
 	e.Use(apphttp.BFFClientIP(cfg.BFFSharedSecret, logger))
 	e.Use(middleware.Recover())
-	e.Use(middleware.BodyLimit(bodyLimit))
+	// The photo upload has its own, larger limit on its route.
+	e.Use(middleware.BodyLimitWithConfig(middleware.BodyLimitConfig{Skipper: avatarhttp.SkipGlobalBodyLimit, Limit: bodyLimit}))
 
 	if len(cfg.CORSAllowedOrigins) > 0 {
 		e.Use(middleware.CORSWithConfig(middleware.CORSConfig{

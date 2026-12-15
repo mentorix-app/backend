@@ -6,6 +6,7 @@ SELECT
   tc.client_user_id,
   u.display_name,
   u.avatar_file_path,
+  COALESCE(ua.etag, '')::text AS avatar_etag,
   tc.status,
   tc.created_at AS linked_at,
   (
@@ -16,6 +17,7 @@ SELECT
   ) AS last_active_at
 FROM mentorix.trainer_clients tc
 INNER JOIN mentorix.users u ON u.id = tc.client_user_id
+LEFT JOIN mentorix.user_avatars ua ON ua.user_id = u.id
 WHERE tc.trainer_id = $1
   AND tc.client_user_id = $2;
 
@@ -283,6 +285,7 @@ SELECT
   pa.client_user_id,
   u.display_name,
   u.avatar_file_path,
+  COALESCE(ua.etag, '')::text AS avatar_etag,
   pa.assigned_at,
   (
     pa.program_version_id IS DISTINCT FROM (
@@ -331,6 +334,7 @@ SELECT
   ) AS last_completed_at
 FROM mentorix.program_assignments pa
 INNER JOIN mentorix.users u ON u.id = pa.client_user_id
+LEFT JOIN mentorix.user_avatars ua ON ua.user_id = u.id
 WHERE pa.program_id = $1
   AND pa.status = 'active'
 ORDER BY u.display_name ASC, pa.client_user_id ASC;
@@ -379,6 +383,7 @@ SELECT
   pa.client_user_id,
   u.display_name,
   u.avatar_file_path,
+  COALESCE(ua.etag, '')::text AS avatar_etag,
   pa.completion_cycle_id,
   (
     pa.program_version_id IS DISTINCT FROM (
@@ -391,6 +396,7 @@ SELECT
   )::boolean AS is_behind_latest
 FROM mentorix.program_assignments pa
 INNER JOIN mentorix.users u ON u.id = pa.client_user_id
+LEFT JOIN mentorix.user_avatars ua ON ua.user_id = u.id
 WHERE pa.program_id = $1
   AND pa.status = 'active'
 ORDER BY u.display_name ASC, pa.client_user_id ASC;

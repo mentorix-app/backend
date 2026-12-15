@@ -2,9 +2,7 @@ package trainerclient
 
 import (
 	"context"
-	"errors"
 	"net/http"
-	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,7 +12,6 @@ import (
 	"mentorix-backend/internal/auth"
 	httpx "mentorix-backend/internal/http"
 	"mentorix-backend/internal/program"
-	"mentorix-backend/internal/telegram"
 )
 
 // clientInviteAcceptor is the part of Service that POST /client/invites/accept uses.
@@ -27,6 +24,11 @@ type clientTrainerLister interface {
 	ListClientTrainers(ctx context.Context, clientUserID uuid.UUID) ([]ClientTrainer, error)
 }
 
+// clientSharingSetter is the part of Service that PATCH /client/trainers/{trainer_id}/sharing uses.
+type clientSharingSetter interface {
+	SetSharesHealth(ctx context.Context, clientUserID, trainerID uuid.UUID, shares bool) error
+}
+
 // clientProgramApp is the part of Service that the program and completion routes of
 // the app use.
 type clientProgramApp interface {
@@ -35,24 +37,24 @@ type clientProgramApp interface {
 }
 
 type Handlers struct {
-	svc        *Service
-	invites    clientInviteAcceptor
-	trainers   clientTrainerLister
-	clientApp  clientProgramApp
-	pool       *pgxpool.Pool
-	jwtSecret  string
-	httpClient *http.Client
+	svc       *Service
+	invites   clientInviteAcceptor
+	trainers  clientTrainerLister
+	sharing   clientSharingSetter
+	clientApp clientProgramApp
+	pool      *pgxpool.Pool
+	jwtSecret string
 }
 
 func NewHandlers(svc *Service, pool *pgxpool.Pool, jwtSecret string) *Handlers {
 	return &Handlers{
-		svc:        svc,
-		invites:    svc,
-		trainers:   svc,
-		clientApp:  svc,
-		pool:       pool,
-		jwtSecret:  jwtSecret,
-		httpClient: telegram.HTTPClient,
+		svc:       svc,
+		invites:   svc,
+		trainers:  svc,
+		sharing:   svc,
+		clientApp: svc,
+		pool:      pool,
+		jwtSecret: jwtSecret,
 	}
 }
 
@@ -69,12 +71,12 @@ func (h *Handlers) Mount(e *echo.Echo) {
 	clients.PUT("/program-assignment", h.SetProgramAssignment, auth.TrainerMiddleware(h.pool))
 	clients.GET("/:client_user_id/program-assignment", h.GetProgramAssignment, auth.TrainerMiddleware(h.pool))
 
-	e.GET("/trainer/clients/:client_user_id/avatar", h.GetClientAvatar)
-
 	// Per-route middleware: a /client group would also guard the public signed-link
 	// GET /client/analytics and answer 401 for unknown paths.
 	e.POST("/client/invites/accept", h.ClientAcceptInvite, auth.JWTMiddleware(h.jwtSecret))
 	e.GET("/client/trainers", h.ClientListTrainers, auth.JWTMiddleware(h.jwtSecret))
+	// The body is a single boolean; the limit comes after the token check.
+	e.PATCH("/client/trainers/:trainer_id/sharing", h.ClientSetSharing, auth.JWTMiddleware(h.jwtSecret), middleware.BodyLimit("16K"))
 	e.GET("/client/trainers/:trainer_id/program", h.ClientGetProgram, auth.JWTMiddleware(h.jwtSecret))
 	// The body is a small JSON object. The limit comes after the token check, so a bad
 	// token is answered first.
@@ -182,37 +184,4 @@ func (h *Handlers) SetProgramAssignment(c echo.Context) error {
 		return program.HTTPErrorFrom(err)
 	}
 	return c.JSON(http.StatusOK, result)
-}
-
-func (h *Handlers) GetClientAvatar(c echo.Context) error {
-	clientUserID, err := uuid.Parse(c.Param("client_user_id"))
-	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, httpx.MsgInvalidID)
-	}
-
-	exp, err := strconv.ParseInt(c.QueryParam("exp"), 10, 64)
-	if err != nil || !VerifyAvatarURL(h.jwtSecret, clientUserID, exp, c.QueryParam("sig")) {
-		return echo.NewHTTPError(http.StatusUnauthorized, httpx.MsgUnauthorized)
-	}
-
-	filePath, err := h.svc.ClientAvatarFilePath(c.Request().Context(), clientUserID)
-	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, httpx.MsgInternal)
-	}
-	if filePath == "" {
-		return echo.NewHTTPError(http.StatusNotFound, "avatar not found")
-	}
-
-	botToken := h.svc.BotToken()
-	if botToken == "" {
-		return echo.NewHTTPError(http.StatusNotFound, "avatar not found")
-	}
-
-	if err := telegram.StreamBotFile(c.Response(), h.httpClient, botToken, filePath); err != nil {
-		if errors.Is(err, telegram.ErrFileNotFound) {
-			return echo.NewHTTPError(http.StatusNotFound, "avatar not found")
-		}
-		return echo.NewHTTPError(http.StatusBadGateway, httpx.MsgInternal)
-	}
-	return nil
 }

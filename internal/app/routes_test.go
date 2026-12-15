@@ -244,6 +244,10 @@ func TestMount_servesTheClientAppRoutesBehindTheToken(t *testing.T) {
 		{http.MethodGet, "/client/stickers?from=2026-12-01&to=2026-12-31", "GET /client/stickers"},
 		{http.MethodGet, "/client/completions?from=2026-12-01T00:00:00Z&to=2026-12-31T00:00:00Z", "GET /client/completions"},
 		{http.MethodGet, "/client/completions/" + trainerID, "GET /client/completions/:completion_id"},
+		{http.MethodPut, "/client/avatar", "PUT /client/avatar"},
+		{http.MethodDelete, "/client/avatar", "DELETE /client/avatar"},
+		{http.MethodPatch, "/client/trainers/" + trainerID + "/sharing", "PATCH /client/trainers/:trainer_id/sharing"},
+		{http.MethodDelete, "/admin/users/" + trainerID + "/avatar", "DELETE /admin/users/:user_id/avatar"},
 		{http.MethodPut, "/client/stickers/2026-12-09", "PUT /client/stickers/:date"},
 		{http.MethodDelete, "/client/stickers/2026-12-09", "DELETE /client/stickers/:date"},
 	} {
@@ -263,6 +267,37 @@ func TestMount_servesTheClientAppRoutesBehindTheToken(t *testing.T) {
 	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/client/analytics", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("GET /client/analytics: status = %d, want 400 from the missing link parameters; body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// The two photo links are public: the signature in the query is the credential, so a missing
+// or wrong one is 401 from the handler (not from a token check) and a bad id is 400.
+func TestMount_servesThePhotoLinksWithoutAToken(t *testing.T) {
+	e := echo.New()
+	res := app.Mount(e, app.Deps{Config: productionLikeConfig(), Pool: lazyPool(t), Logger: slog.Default()})
+	if res.Notifier != nil {
+		t.Cleanup(func() { _ = res.Notifier.Close(context.Background()) })
+	}
+	id := "11111111-1111-1111-1111-111111111111"
+
+	for _, rt := range []struct{ path, route string }{
+		{"/users/" + id + "/avatar", "GET /users/:user_id/avatar"},
+		{"/trainer/clients/" + id + "/avatar", "GET /trainer/clients/:client_user_id/avatar"},
+	} {
+		if !slices.Contains(routeSet(e), rt.route) {
+			t.Errorf("%s is not mounted; routes: %v", rt.route, routeSet(e))
+			continue
+		}
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, rt.path+"?exp=1&sig=bad", nil))
+		if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"code":"unauthorized"`) {
+			t.Errorf("%s with a bad signature: status = %d, body = %s, want 401 unauthorized", rt.route, rec.Code, rec.Body.String())
+		}
+		bad := httptest.NewRecorder()
+		e.ServeHTTP(bad, httptest.NewRequest(http.MethodGet, strings.Replace(rt.path, id, "not-a-uuid", 1)+"?exp=1&sig=bad", nil))
+		if bad.Code != http.StatusBadRequest {
+			t.Errorf("%s with a bad id: status = %d, want 400", rt.route, bad.Code)
+		}
 	}
 }
 

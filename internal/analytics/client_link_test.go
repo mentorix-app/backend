@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"mentorix-backend/internal/trainerclient"
+	"mentorix-backend/internal/avatar"
 )
 
 const testLinkSecret = "test-jwt-secret-at-least-32-chars-long"
@@ -103,8 +103,8 @@ func TestClientAnalyticsLink_tamper(t *testing.T) {
 // the two link kinds live in different HMAC domains.
 func TestClientAnalyticsLink_avatarSignatureRejected(t *testing.T) {
 	clientID, trainerID := uuid.New(), uuid.New()
-	avatar := trainerclient.BuildAvatarURL(clientID, "photos/x.jpg", testLinkSecret)
-	u, err := url.Parse(avatar)
+	photoURL := avatar.BuildURL(clientID, "photos/x.jpg", "", testLinkSecret)
+	u, err := url.Parse(photoURL)
 	if err != nil {
 		t.Fatalf("parse avatar: %v", err)
 	}

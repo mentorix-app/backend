@@ -14,6 +14,8 @@ import (
 	"mentorix-backend/internal/analytics"
 	"mentorix-backend/internal/appconfig"
 	"mentorix-backend/internal/auth"
+	"mentorix-backend/internal/avatar"
+	"mentorix-backend/internal/avatarhttp"
 	"mentorix-backend/internal/clientcompletion"
 	"mentorix-backend/internal/clientsticker"
 	"mentorix-backend/internal/config"
@@ -106,7 +108,7 @@ func Mount(e *echo.Echo, d Deps) Result {
 	).Mount(e)
 
 	adminSvc := admin.NewService(pool)
-	admin.NewHandlers(adminSvc, pool, cfg.JWTSecret).Mount(e)
+	admin.NewHandlers(adminSvc, pool, cfg.JWTSecret).WithLogger(d.Logger).Mount(e)
 
 	exSvc := exercise.NewService(pool)
 	exercise.NewHandlers(exSvc, pool, cfg.JWTSecret).Mount(e)
@@ -133,7 +135,7 @@ func Mount(e *echo.Echo, d Deps) Result {
 		TelegramBotUsername: cfg.TelegramBotUsername,
 		InviteTTL:           cfg.TrainerInviteTTL(),
 	}, activeTrainers, trainerNotifier,
-		trainerclient.WithAvatarSupport(cfg.JWTSecret, cfg.BotToken, photoClient),
+		trainerclient.WithAvatarSupport(cfg.JWTSecret, photoClient),
 	)
 	trainerclient.NewHandlers(res.TrainerClient, pool, cfg.JWTSecret).Mount(e)
 
@@ -145,6 +147,9 @@ func Mount(e *echo.Echo, d Deps) Result {
 
 	clientcompletion.NewHandlers(clientcompletion.NewService(pool), cfg.JWTSecret).Mount(e)
 	clientsticker.NewHandlers(clientsticker.NewService(pool), cfg.JWTSecret).Mount(e)
+
+	avatarSvc := avatar.NewService(pool, cfg.JWTSecret)
+	avatarhttp.NewHandlers(avatarSvc, cfg.JWTSecret, cfg.BotToken, telegram.HTTPClient).Mount(e)
 
 	return res
 }

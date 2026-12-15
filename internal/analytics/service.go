@@ -11,9 +11,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
 
+	"mentorix-backend/internal/avatar"
 	"mentorix-backend/internal/db/pgconv"
 	"mentorix-backend/internal/db/sqlc"
-	"mentorix-backend/internal/trainerclient"
 )
 
 type Service struct {
@@ -112,7 +112,7 @@ func (s *Service) clientAnalyticsByTrainerID(ctx context.Context, trainerID, cli
 		Client: ClientInfo{
 			ClientUserID: pgconv.FromPGUUID(header.ClientUserID),
 			DisplayName:  header.DisplayName,
-			AvatarURL:    trainerclient.BuildAvatarURL(clientUserID, header.AvatarFilePath, s.jwtSecret),
+			AvatarURL:    avatar.BuildURL(clientUserID, header.AvatarFilePath, header.AvatarEtag, s.jwtSecret),
 			Status:       header.Status,
 			LinkedAt:     header.LinkedAt.UTC(),
 			LastActiveAt: timePtrFromAny(header.LastActiveAt),
@@ -380,7 +380,7 @@ func (s *Service) ProgramAnalytics(ctx context.Context, trainerUserID, programID
 		clients = append(clients, ProgramClient{
 			ClientUserID:      pgconv.FromPGUUID(row.ClientUserID),
 			DisplayName:       row.DisplayName,
-			AvatarURL:         trainerclient.BuildAvatarURL(pgconv.FromPGUUID(row.ClientUserID), row.AvatarFilePath, s.jwtSecret),
+			AvatarURL:         avatar.BuildURL(pgconv.FromPGUUID(row.ClientUserID), row.AvatarFilePath, row.AvatarEtag, s.jwtSecret),
 			AssignedAt:        row.AssignedAt.UTC(),
 			IsBehindLatest:    row.IsBehindLatest,
 			CompletedDays:     int(row.CompletedDays),
@@ -522,7 +522,7 @@ func (s *Service) ProgramWeekResults(ctx context.Context, trainerUserID, program
 		clients = append(clients, ProgramWeekMatrixClient{
 			ClientUserID:   clientID,
 			DisplayName:    row.DisplayName,
-			AvatarURL:      trainerclient.BuildAvatarURL(clientID, row.AvatarFilePath, s.jwtSecret),
+			AvatarURL:      avatar.BuildURL(clientID, row.AvatarFilePath, row.AvatarEtag, s.jwtSecret),
 			IsBehindLatest: row.IsBehindLatest,
 			CompletedDays:  completed,
 			TotalDays:      totalDays,

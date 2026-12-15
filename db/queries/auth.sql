@@ -51,11 +51,14 @@ FOR UPDATE;
 
 -- name: GetUserByID :one
 SELECT
-  COALESCE(primary_email, '') AS primary_email,
-  display_name,
-  created_at
-FROM mentorix.users
-WHERE id = $1;
+  COALESCE(u.primary_email, '') AS primary_email,
+  u.display_name,
+  u.created_at,
+  u.avatar_file_path,
+  COALESCE(ua.etag, '')::text AS avatar_etag
+FROM mentorix.users u
+LEFT JOIN mentorix.user_avatars ua ON ua.user_id = u.id
+WHERE u.id = $1;
 
 -- name: UpdateUserDisplayName :execrows
 UPDATE mentorix.users

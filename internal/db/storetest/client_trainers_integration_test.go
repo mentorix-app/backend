@@ -21,6 +21,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"mentorix-backend/internal/auth"
+	"mentorix-backend/internal/avatar"
 	"mentorix-backend/internal/program"
 	"mentorix-backend/internal/trainerclient"
 )
@@ -449,7 +450,7 @@ func TestClientTrainers_avatarURLIsTheTrainersSignedPhoto(t *testing.T) {
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           time.Hour,
 	}, trainerclient.NewMemoryActiveTrainerStore(), nil,
-		trainerclient.WithAvatarSupport(clientTrainersSecret, "123:test-token", nil))
+		trainerclient.WithAvatarSupport(clientTrainersSecret, nil))
 	withPhoto := newTrainer(t, pool, "ct-av-photo@test.com", "With Photo")
 	noPhoto := newTrainer(t, pool, "ct-av-none@test.com", "No Photo")
 	client := newTrainer(t, pool, "ct-av-client@test.com", "Client")
@@ -471,14 +472,14 @@ func TestClientTrainers_avatarURLIsTheTrainersSignedPhoto(t *testing.T) {
 	if err != nil {
 		t.Fatalf("avatar_url %q: %v", items[0].AvatarURL, err)
 	}
-	if want := "/trainer/clients/" + withPhoto.String() + "/avatar"; u.Path != want {
+	if want := "/users/" + withPhoto.String() + "/avatar"; u.Path != want {
 		t.Fatalf("path = %q, want %q: the signature is over the trainer's user id", u.Path, want)
 	}
 	exp, err := strconv.ParseInt(u.Query().Get("exp"), 10, 64)
 	if err != nil {
 		t.Fatalf("exp: %v", err)
 	}
-	if !trainerclient.VerifyAvatarURL(clientTrainersSecret, withPhoto, exp, u.Query().Get("sig")) {
+	if !avatar.VerifyURL(clientTrainersSecret, withPhoto, exp, u.Query().Get("sig")) {
 		t.Fatalf("signature of %q does not verify for the trainer's user id", items[0].AvatarURL)
 	}
 }

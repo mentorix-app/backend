@@ -35,6 +35,30 @@ func (h *Handlers) ClientGetProgram(c echo.Context) error {
 	return c.JSON(http.StatusOK, resp)
 }
 
+// ClientSetSharing turns the sharing of health data with one trainer on or off. The client
+// comes only from the access token and the trainer only from the path.
+func (h *Handlers) ClientSetSharing(c echo.Context) error {
+	userID, ok := auth.UserIDFromContext(c)
+	if !ok {
+		return echo.NewHTTPError(http.StatusUnauthorized, httpx.MsgUnauthorized)
+	}
+	trainerID, err := uuid.Parse(c.Param("trainer_id"))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, httpx.MsgInvalidID)
+	}
+	var body SharingRequest
+	if err := c.Bind(&body); err != nil {
+		return bindError(err)
+	}
+	if body.SharesHealth == nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "shares_health required")
+	}
+	if err := h.sharing.SetSharesHealth(c.Request().Context(), userID, trainerID, *body.SharesHealth); err != nil {
+		return clientAppError(err)
+	}
+	return c.JSON(http.StatusOK, SharingResponse{TrainerID: trainerID, SharesHealth: *body.SharesHealth})
+}
+
 // ClientCompleteDay marks one day of the caller's current program done.
 func (h *Handlers) ClientCompleteDay(c echo.Context) error {
 	userID, ok := auth.UserIDFromContext(c)

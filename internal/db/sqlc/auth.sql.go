@@ -144,23 +144,34 @@ func (q *Queries) GetUserAvatarFilePath(ctx context.Context, id pgtype.UUID) (st
 
 const getUserByID = `-- name: GetUserByID :one
 SELECT
-  COALESCE(primary_email, '') AS primary_email,
-  display_name,
-  created_at
-FROM mentorix.users
-WHERE id = $1
+  COALESCE(u.primary_email, '') AS primary_email,
+  u.display_name,
+  u.created_at,
+  u.avatar_file_path,
+  COALESCE(ua.etag, '')::text AS avatar_etag
+FROM mentorix.users u
+LEFT JOIN mentorix.user_avatars ua ON ua.user_id = u.id
+WHERE u.id = $1
 `
 
 type GetUserByIDRow struct {
-	PrimaryEmail string    `json:"primary_email"`
-	DisplayName  string    `json:"display_name"`
-	CreatedAt    time.Time `json:"created_at"`
+	PrimaryEmail   string    `json:"primary_email"`
+	DisplayName    string    `json:"display_name"`
+	CreatedAt      time.Time `json:"created_at"`
+	AvatarFilePath string    `json:"avatar_file_path"`
+	AvatarEtag     string    `json:"avatar_etag"`
 }
 
 func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (GetUserByIDRow, error) {
 	row := q.db.QueryRow(ctx, getUserByID, id)
 	var i GetUserByIDRow
-	err := row.Scan(&i.PrimaryEmail, &i.DisplayName, &i.CreatedAt)
+	err := row.Scan(
+		&i.PrimaryEmail,
+		&i.DisplayName,
+		&i.CreatedAt,
+		&i.AvatarFilePath,
+		&i.AvatarEtag,
+	)
 	return i, err
 }
 

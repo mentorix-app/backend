@@ -127,6 +127,7 @@ func mapTrainerClientRows(rows []sqlc.ListTrainerClientsRow) []clientListRow {
 			lastActiveAt:       timePtrFromAny(row.LastActiveAt),
 			displayName:        row.DisplayName,
 			avatarFilePath:     row.AvatarFilePath,
+			avatarEtag:         row.AvatarEtag,
 			assignmentID:       row.AssignmentID,
 			programID:          row.ProgramID,
 			programVersion:     row.ProgramVersionID,
@@ -151,6 +152,7 @@ func mapAllTrainerClientRows(rows []sqlc.ListAllTrainerClientsRow) []clientListR
 			lastActiveAt:       timePtrFromAny(row.LastActiveAt),
 			displayName:        row.DisplayName,
 			avatarFilePath:     row.AvatarFilePath,
+			avatarEtag:         row.AvatarEtag,
 			assignmentID:       row.AssignmentID,
 			programID:          row.ProgramID,
 			programVersion:     row.ProgramVersionID,
@@ -172,6 +174,7 @@ type clientListRow struct {
 	lastActiveAt       *time.Time
 	displayName        string
 	avatarFilePath     string
+	avatarEtag         string
 	assignmentID       pgtype.UUID
 	programID          pgtype.UUID
 	programVersion     pgtype.UUID
@@ -193,6 +196,7 @@ func clientListResult(rows []clientListRow, params ListParams, total int) Client
 			LinkedAt:           row.linkedAt.UTC(),
 			LastActiveAt:       utcTimePtr(row.lastActiveAt),
 			avatarFilePath:     row.avatarFilePath,
+			avatarEtag:         row.avatarEtag,
 		}
 		if row.assignmentID.Valid {
 			summary := &ClientProgramSummary{
@@ -258,11 +262,44 @@ func (s *Store) ListClientTrainers(ctx context.Context, clientUserID uuid.UUID) 
 			TrainerID:          pgconv.FromPGUUID(row.TrainerID),
 			TrainerDisplayName: row.TrainerDisplayName,
 			LinkedAt:           row.CreatedAt.UTC(),
+			SharesHealth:       row.SharesHealth,
 			trainerUserID:      pgconv.FromPGUUID(row.TrainerUserID),
 			avatarFilePath:     row.AvatarFilePath,
+			avatarEtag:         row.AvatarEtag,
 		})
 	}
 	return out, nil
+}
+
+// SetSharesHealth sets shares_health of an active link and moves sharing_modified_at only when the
+// value changes. A missing link is program.ErrClientNotLinked, a blocked one program.ErrClientBlocked.
+func (s *Store) SetSharesHealth(ctx context.Context, clientUserID, trainerID uuid.UUID, shares bool) error {
+	_, err := s.q.SetTrainerClientSharesHealth(ctx, sqlc.SetTrainerClientSharesHealthParams{
+		SharesHealth: shares,
+		TrainerID:    pgconv.ToPGUUID(trainerID),
+		ClientUserID: pgconv.ToPGUUID(clientUserID),
+	})
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("set shares health: %w", err)
+	}
+	link, err := s.q.GetTrainerClient(ctx, sqlc.GetTrainerClientParams{
+		TrainerID:    pgconv.ToPGUUID(trainerID),
+		ClientUserID: pgconv.ToPGUUID(clientUserID),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return program.ErrClientNotLinked
+	}
+	if err != nil {
+		return fmt.Errorf("get trainer client: %w", err)
+	}
+	if link.Status == "blocked" {
+		return program.ErrClientBlocked
+	}
+	// Active after all: the link changed between the two statements.
+	return fmt.Errorf("set shares health: link %s of %s is %s but was not updated", trainerID, clientUserID, link.Status)
 }
 
 func (s *Store) UserIDByTelegram(ctx context.Context, telegramUserID string) (uuid.UUID, error) {
@@ -284,17 +321,6 @@ func (s *Store) UpdateUserAvatarFilePath(ctx context.Context, userID uuid.UUID, 
 		return fmt.Errorf("update user avatar: %w", err)
 	}
 	return nil
-}
-
-func (s *Store) UserAvatarFilePath(ctx context.Context, userID uuid.UUID) (string, error) {
-	path, err := s.q.GetUserAvatarFilePath(ctx, pgconv.ToPGUUID(userID))
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", nil
-		}
-		return "", fmt.Errorf("get user avatar: %w", err)
-	}
-	return path, nil
 }
 
 func (s *Store) AcceptInvite(ctx context.Context, token, telegramUserID, displayName string) (AcceptInviteResult, error) {

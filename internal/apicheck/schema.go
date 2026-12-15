@@ -9,6 +9,7 @@ import (
 	"mentorix-backend/internal/analytics"
 	"mentorix-backend/internal/appconfig"
 	"mentorix-backend/internal/auth"
+	"mentorix-backend/internal/avatarhttp"
 	"mentorix-backend/internal/clientcompletion"
 	"mentorix-backend/internal/clientsticker"
 	"mentorix-backend/internal/exercise"
@@ -87,6 +88,9 @@ func schemaBindings() []schemaBinding {
 		{name: "ClientAcceptInviteResponse", typ: reflect.TypeOf(trainerclient.ClientAcceptInviteResponse{})},
 		{name: "ClientTrainer", typ: reflect.TypeOf(trainerclient.ClientTrainer{})},
 		{name: "ClientTrainerListResponse", typ: reflect.TypeOf(trainerclient.ClientTrainerList{})},
+		{name: "ClientSharingRequest", typ: reflect.TypeOf(trainerclient.SharingRequest{})},
+		{name: "ClientSharingResponse", typ: reflect.TypeOf(trainerclient.SharingResponse{})},
+		{name: "ClientAvatarResponse", typ: reflect.TypeOf(avatarhttp.UploadResponse{})},
 		{name: "ClientTrainerNextDay", typ: reflect.TypeOf(trainerclient.ClientTrainerNextDay{})},
 		{name: "ClientTrainerProgramSummary", typ: reflect.TypeOf(trainerclient.ClientTrainerProgramSummary{})},
 		{name: "ClientProgramAssignment", typ: reflect.TypeOf(trainerclient.ClientProgramAssignment{})},
