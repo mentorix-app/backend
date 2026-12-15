@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"mentorix-backend/internal/auth"
+	"mentorix-backend/internal/avatar"
 	"mentorix-backend/internal/db/pgconv"
 	"mentorix-backend/internal/db/sqlc"
 	"mentorix-backend/internal/program"
@@ -43,16 +44,14 @@ type Service struct {
 	quota         *subscription.Checker
 	completions   completionLog
 	jwtSecret     string
-	botToken      string
 	photos        ProfilePhotoFetcher
 }
 
 type ServiceOption func(*Service)
 
-func WithAvatarSupport(jwtSecret, botToken string, photos ProfilePhotoFetcher) ServiceOption {
+func WithAvatarSupport(jwtSecret string, photos ProfilePhotoFetcher) ServiceOption {
 	return func(s *Service) {
 		s.jwtSecret = jwtSecret
-		s.botToken = botToken
 		s.photos = photos
 	}
 }
@@ -138,7 +137,7 @@ func (s *Service) ListClients(ctx context.Context, userID uuid.UUID, params List
 		return ClientListResult{}, err
 	}
 	for i := range result.Items {
-		result.Items[i].AvatarURL = BuildAvatarURL(result.Items[i].ClientUserID, result.Items[i].avatarFilePath, s.jwtSecret)
+		result.Items[i].AvatarURL = avatar.BuildURL(result.Items[i].ClientUserID, result.Items[i].avatarFilePath, result.Items[i].avatarEtag, s.jwtSecret)
 	}
 	return result, nil
 }
@@ -196,10 +195,16 @@ func enrichClientTrainers(
 			return nil, fmt.Errorf("program summary of trainer %s: %w", item.TrainerID, err)
 		}
 		item.ProgramSummary = summary
-		item.AvatarURL = BuildAvatarURL(item.trainerUserID, item.avatarFilePath, jwtSecret)
+		item.AvatarURL = avatar.BuildURL(item.trainerUserID, item.avatarFilePath, item.avatarEtag, jwtSecret)
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+// SetSharesHealth sets whether the client shares health data with the trainer. The link must be
+// active: program.ErrClientNotLinked when there is none, program.ErrClientBlocked when it is blocked.
+func (s *Service) SetSharesHealth(ctx context.Context, clientUserID, trainerID uuid.UUID, shares bool) error {
+	return s.store.SetSharesHealth(ctx, clientUserID, trainerID, shares)
 }
 
 func (s *Service) RefreshTelegramAvatar(ctx context.Context, telegramUserID string) error {
@@ -211,14 +216,6 @@ func (s *Service) RefreshTelegramAvatar(ctx context.Context, telegramUserID stri
 		return err
 	}
 	return s.syncTelegramAvatar(ctx, telegramUserID, userID)
-}
-
-func (s *Service) ClientAvatarFilePath(ctx context.Context, clientUserID uuid.UUID) (string, error) {
-	return s.store.UserAvatarFilePath(ctx, clientUserID)
-}
-
-func (s *Service) BotToken() string {
-	return s.botToken
 }
 
 func (s *Service) syncTelegramAvatar(ctx context.Context, telegramUserID string, userID uuid.UUID) error {

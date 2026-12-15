@@ -248,11 +248,13 @@ type MentorixTrainer struct {
 }
 
 type MentorixTrainerClient struct {
-	ClientUserID pgtype.UUID        `json:"client_user_id"`
-	Status       string             `json:"status"`
-	BlockedAt    pgtype.Timestamptz `json:"blocked_at"`
-	CreatedAt    time.Time          `json:"created_at"`
-	TrainerID    pgtype.UUID        `json:"trainer_id"`
+	ClientUserID      pgtype.UUID        `json:"client_user_id"`
+	Status            string             `json:"status"`
+	BlockedAt         pgtype.Timestamptz `json:"blocked_at"`
+	CreatedAt         time.Time          `json:"created_at"`
+	TrainerID         pgtype.UUID        `json:"trainer_id"`
+	SharesHealth      bool               `json:"shares_health"`
+	SharingModifiedAt pgtype.Timestamptz `json:"sharing_modified_at"`
 }
 
 type MentorixTrainerInvite struct {
@@ -283,6 +285,17 @@ type MentorixUser struct {
 	CreatedAt      time.Time   `json:"created_at"`
 	DisplayName    string      `json:"display_name"`
 	AvatarFilePath string      `json:"avatar_file_path"`
+}
+
+type MentorixUserAvatar struct {
+	UserID      pgtype.UUID `json:"user_id"`
+	ContentType string      `json:"content_type"`
+	Image       []byte      `json:"image"`
+	Width       int32       `json:"width"`
+	Height      int32       `json:"height"`
+	Etag        string      `json:"etag"`
+	CreatedAt   time.Time   `json:"created_at"`
+	ModifiedAt  time.Time   `json:"modified_at"`
 }
 
 type MentorixUserLinkCode struct {

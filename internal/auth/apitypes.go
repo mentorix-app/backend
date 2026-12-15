@@ -83,4 +83,6 @@ type MeResponse struct {
 	Subscription *subscription.Subscription `json:"subscription"`
 	// TelegramLinked tells the app whether the account already has a Telegram sign-in.
 	TelegramLinked bool `json:"telegram_linked"`
+	// AvatarURL is the signed relative URL of the user's photo, empty without one.
+	AvatarURL string `json:"avatar_url"`
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 
+	"mentorix-backend/internal/avatar"
 	"mentorix-backend/internal/config"
 	httpx "mentorix-backend/internal/http"
 	"mentorix-backend/internal/subscription"
@@ -564,7 +565,7 @@ func isAbsoluteHTTPSURL(raw string) bool {
 }
 
 func (h *Handlers) writeMeJSON(c echo.Context, uid uuid.UUID, profile UserProfile) error {
-	resp := meResponse(uid, profile)
+	resp := meResponse(uid, profile, h.jwtSecret)
 	if h.subs != nil {
 		sub, err := h.subs.ForUser(c.Request().Context(), uid)
 		if err != nil {
@@ -575,7 +576,7 @@ func (h *Handlers) writeMeJSON(c echo.Context, uid uuid.UUID, profile UserProfil
 	return c.JSON(http.StatusOK, resp)
 }
 
-func meResponse(uid uuid.UUID, profile UserProfile) MeResponse {
+func meResponse(uid uuid.UUID, profile UserProfile, jwtSecret string) MeResponse {
 	return MeResponse{
 		UserID:         uid.String(),
 		Email:          profile.Email,
@@ -583,5 +584,6 @@ func meResponse(uid uuid.UUID, profile UserProfile) MeResponse {
 		CreatedAt:      profile.CreatedAt,
 		Roles:          profile.Roles,
 		TelegramLinked: profile.TelegramLinked,
+		AvatarURL:      avatar.BuildURL(uid, profile.AvatarFilePath, profile.AvatarEtag, jwtSecret),
 	}
 }

@@ -256,10 +256,13 @@ SELECT
   t.user_id AS trainer_user_id,
   tu.display_name AS trainer_display_name,
   tu.avatar_file_path,
+  COALESCE(tua.etag, '')::text AS avatar_etag,
+  tc.shares_health,
   tc.created_at
 FROM mentorix.trainer_clients tc
 INNER JOIN mentorix.trainers t ON t.id = tc.trainer_id
 INNER JOIN mentorix.users tu ON tu.id = t.user_id
+LEFT JOIN mentorix.user_avatars tua ON tua.user_id = tu.id
 WHERE tc.client_user_id = $1
   AND tc.status = 'active'
 ORDER BY tc.created_at DESC, tc.trainer_id ASC
@@ -270,6 +273,8 @@ type ListActiveTrainersByClientRow struct {
 	TrainerUserID      pgtype.UUID `json:"trainer_user_id"`
 	TrainerDisplayName string      `json:"trainer_display_name"`
 	AvatarFilePath     string      `json:"avatar_file_path"`
+	AvatarEtag         string      `json:"avatar_etag"`
+	SharesHealth       bool        `json:"shares_health"`
 	CreatedAt          time.Time   `json:"created_at"`
 }
 
@@ -287,6 +292,8 @@ func (q *Queries) ListActiveTrainersByClient(ctx context.Context, clientUserID p
 			&i.TrainerUserID,
 			&i.TrainerDisplayName,
 			&i.AvatarFilePath,
+			&i.AvatarEtag,
+			&i.SharesHealth,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -325,6 +332,7 @@ SELECT
   rl.created_at,
   u.display_name,
   u.avatar_file_path,
+  COALESCE(ua.etag, '')::text AS avatar_etag,
   (
     SELECT MAX(cwc.completed_at)
     FROM mentorix.client_workout_completions cwc
@@ -357,6 +365,7 @@ FROM ranked_link rl
 INNER JOIN mentorix.trainers t ON t.id = rl.trainer_id
 INNER JOIN mentorix.users tu ON tu.id = t.user_id
 INNER JOIN mentorix.users u ON u.id = rl.client_user_id
+LEFT JOIN mentorix.user_avatars ua ON ua.user_id = u.id
 LEFT JOIN mentorix.program_assignments pa
   ON pa.trainer_id = rl.trainer_id
   AND pa.client_user_id = rl.client_user_id
@@ -392,6 +401,7 @@ type ListAllTrainerClientsRow struct {
 	CreatedAt          time.Time          `json:"created_at"`
 	DisplayName        string             `json:"display_name"`
 	AvatarFilePath     string             `json:"avatar_file_path"`
+	AvatarEtag         string             `json:"avatar_etag"`
 	LastActiveAt       interface{}        `json:"last_active_at"`
 	AssignmentID       pgtype.UUID        `json:"assignment_id"`
 	ProgramID          pgtype.UUID        `json:"program_id"`
@@ -427,6 +437,7 @@ func (q *Queries) ListAllTrainerClients(ctx context.Context, arg ListAllTrainerC
 			&i.CreatedAt,
 			&i.DisplayName,
 			&i.AvatarFilePath,
+			&i.AvatarEtag,
 			&i.LastActiveAt,
 			&i.AssignmentID,
 			&i.ProgramID,
@@ -456,6 +467,7 @@ SELECT
   tc.created_at,
   u.display_name,
   u.avatar_file_path,
+  COALESCE(ua.etag, '')::text AS avatar_etag,
   (
     SELECT MAX(cwc.completed_at)
     FROM mentorix.client_workout_completions cwc
@@ -488,6 +500,7 @@ FROM mentorix.trainer_clients tc
 INNER JOIN mentorix.trainers t ON t.id = tc.trainer_id
 INNER JOIN mentorix.users tu ON tu.id = t.user_id
 INNER JOIN mentorix.users u ON u.id = tc.client_user_id
+LEFT JOIN mentorix.user_avatars ua ON ua.user_id = u.id
 LEFT JOIN mentorix.program_assignments pa
   ON pa.trainer_id = tc.trainer_id
   AND pa.client_user_id = tc.client_user_id
@@ -524,6 +537,7 @@ type ListTrainerClientsRow struct {
 	CreatedAt          time.Time          `json:"created_at"`
 	DisplayName        string             `json:"display_name"`
 	AvatarFilePath     string             `json:"avatar_file_path"`
+	AvatarEtag         string             `json:"avatar_etag"`
 	LastActiveAt       interface{}        `json:"last_active_at"`
 	AssignmentID       pgtype.UUID        `json:"assignment_id"`
 	ProgramID          pgtype.UUID        `json:"program_id"`
@@ -559,6 +573,7 @@ func (q *Queries) ListTrainerClients(ctx context.Context, arg ListTrainerClients
 			&i.CreatedAt,
 			&i.DisplayName,
 			&i.AvatarFilePath,
+			&i.AvatarEtag,
 			&i.LastActiveAt,
 			&i.AssignmentID,
 			&i.ProgramID,
@@ -591,4 +606,32 @@ func (q *Queries) PurgeStaleTrainerInvites(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setTrainerClientSharesHealth = `-- name: SetTrainerClientSharesHealth :one
+UPDATE mentorix.trainer_clients
+SET shares_health = $1::boolean,
+    sharing_modified_at = CASE
+      WHEN shares_health IS DISTINCT FROM $1::boolean THEN now()
+      ELSE sharing_modified_at
+    END
+WHERE trainer_id = $2
+  AND client_user_id = $3
+  AND status = 'active'
+RETURNING shares_health
+`
+
+type SetTrainerClientSharesHealthParams struct {
+	SharesHealth bool        `json:"shares_health"`
+	TrainerID    pgtype.UUID `json:"trainer_id"`
+	ClientUserID pgtype.UUID `json:"client_user_id"`
+}
+
+// Changes the sharing of an active link. sharing_modified_at moves only when the value changes.
+// In SET, shares_health on the right is the value before the update.
+func (q *Queries) SetTrainerClientSharesHealth(ctx context.Context, arg SetTrainerClientSharesHealthParams) (bool, error) {
+	row := q.db.QueryRow(ctx, setTrainerClientSharesHealth, arg.SharesHealth, arg.TrainerID, arg.ClientUserID)
+	var shares_health bool
+	err := row.Scan(&shares_health)
+	return shares_health, err
 }

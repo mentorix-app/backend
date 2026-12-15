@@ -690,6 +690,33 @@ paths:
         "404":
           description: Trainer not found
 
+  /admin/users/{user_id}/avatar:
+    delete:
+      tags: [admin]
+      summary: Remove the profile photo a user uploaded (admin only)
+      description: >
+        Moderation. Removes the photo the user uploaded; the Telegram profile photo, if
+        any, shows again. A user without an uploaded photo answers `204` too.
+      operationId: adminDeleteUserAvatar
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: No uploaded photo remains
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Admin role required
+
   /exercises:
     get:
       tags: [exercises]
@@ -1470,6 +1497,90 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /client/avatar:
+    put:
+      tags: [client]
+      summary: Upload the signed-in user's profile photo
+      description: >
+        Sets or replaces the caller's photo. The body is the raw image, not JSON, and
+        `Content-Type` must be `image/jpeg` (`image/jpg` is accepted as the same type) or
+        `image/png`, matching the bytes. Each side may be 1 to 2048 pixels and the body at
+        most 5 MiB (5242880 bytes). The server
+        crops the centre square, scales it to 512x512 and stores it as a JPEG of at most
+        300 KiB; EXIF and every other metadata block are dropped, and EXIF orientation
+        is not applied, so the app crops and compresses on the device first. Repeating
+        the call replaces the photo. The answer carries the new `avatar_url`. No role is
+        required. The photo goes with the account.
+      operationId: clientPutAvatar
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/jpg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The photo was stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientAvatarResponse"
+        "400":
+          description: >
+            The bytes are not a readable JPEG or PNG, differ from `Content-Type`, are
+            damaged, a side is outside 1 to 2048 pixels, or the body could not be read to the
+            end, for example when the client disconnected (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The signed-in account no longer exists (code `user_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The body is over 5 MiB (code `payload_too_large`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "415":
+          description: '`Content-Type` is not `image/jpeg`, `image/jpg` or `image/png` (code `unsupported_media_type`)'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [client]
+      summary: Remove the signed-in user's uploaded profile photo
+      description: >
+        Removes the photo the caller uploaded. Without one it answers `204` too, so
+        repeating the call is safe. The Telegram profile photo, if the account has one,
+        shows again.
+      operationId: clientDeleteAvatar
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: No uploaded photo remains
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /client/stickers:
     get:
       tags: [client]
@@ -1665,6 +1776,60 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /client/trainers/{trainer_id}/sharing:
+    parameters:
+      - $ref: "#/components/parameters/ClientTrainerId"
+    patch:
+      tags: [trainer]
+      summary: Share health data with a trainer, or stop
+      description: >
+        Turns the caller's sharing of health data with one trainer on or off. It starts
+        off. Only an active link can change; repeating a value changes nothing.
+        `GET /client/trainers` lists the current value as `shares_health`. The body is
+        limited to 16000 bytes. No role is required.
+      operationId: clientSetTrainerSharing
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientSharingRequest"
+      responses:
+        "200":
+          description: The value now in force
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientSharingResponse"
+        "400":
+          description: Invalid JSON, a trainer id that is not a UUID, or a missing or non-boolean `shares_health` (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The caller has no active link with this trainer (code `client_not_linked`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The body is over 16000 bytes (code `payload_too_large`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: The trainer blocked the caller (code `client_blocked`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /client/trainers/{trainer_id}/completions:
     parameters:
       - $ref: "#/components/parameters/ClientTrainerId"
@@ -1824,42 +1989,25 @@ paths:
       - $ref: "#/components/parameters/ClientUserId"
     get:
       tags: [trainer]
-      summary: Get client avatar image
+      summary: Get client avatar image (the older path of the photo URL)
       description: >
-        Proxies the client's Telegram profile photo. Requires a signed URL from
-        `avatar_url` in the client list (`exp` and `sig` query params, valid 24h).
-        No Bearer token; suitable for `<img src>`.
+        The same photo as `GET /users/{user_id}/avatar`, under the path that photo URLs
+        had before users could upload a photo: the uploaded photo if the user has one,
+        otherwise the Telegram profile photo. The `exp` and `sig` of a link issued
+        under either path open both. No Bearer token; suitable for `<img src>`.
       operationId: getTrainerClientAvatar
       parameters:
-        - name: exp
-          in: query
-          required: true
-          schema:
-            type: integer
-            format: int64
-          description: Unix expiry timestamp from avatar_url
-        - name: sig
-          in: query
-          required: true
-          schema:
-            type: string
-          description: HMAC signature from avatar_url
+        - $ref: "#/components/parameters/AvatarExp"
+        - $ref: "#/components/parameters/AvatarSig"
+        - $ref: "#/components/parameters/AvatarVersion"
+        - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "200":
-          description: Avatar image
-          content:
-            image/jpeg:
-              schema:
-                type: string
-                format: binary
-            image/png:
-              schema:
-                type: string
-                format: binary
-            image/webp:
-              schema:
-                type: string
-                format: binary
+          $ref: "#/components/responses/AvatarImage"
+        "304":
+          $ref: "#/components/responses/AvatarNotModified"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           description: Link signature invalid or expired (code `unauthorized`)
           content:
@@ -1867,7 +2015,69 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: Avatar not found
+          description: The user has no photo (code `not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Telegram did not answer the photo request (code `internal_error`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /users/{user_id}/avatar:
+    parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [client]
+      summary: Get a user's profile photo
+      description: >
+        The user's photo for an `avatar_url` of `GET /auth/me`, `GET /client/trainers`,
+        the trainer client lists or the analytics: the photo the user uploaded with
+        `PUT /client/avatar` if there is one (always a 512x512 JPEG), otherwise the
+        Telegram profile photo. The link is the credential: `exp` and `sig` come from
+        `avatar_url` and are valid for 24 hours, so an `<img src>` works without a
+        Bearer token. `v` only changes when the uploaded photo changes; it is not
+        signed and not checked, so a client may cache the image by URL. An uploaded
+        photo carries an `ETag`; send it back in `If-None-Match` to get `304`.
+      operationId: getUserAvatar
+      parameters:
+        - $ref: "#/components/parameters/AvatarExp"
+        - $ref: "#/components/parameters/AvatarSig"
+        - $ref: "#/components/parameters/AvatarVersion"
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          $ref: "#/components/responses/AvatarImage"
+        "304":
+          $ref: "#/components/responses/AvatarNotModified"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Link signature invalid or expired (code `unauthorized`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The user has no photo (code `not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Telegram did not answer the photo request (code `internal_error`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /trainer/clients/program-assignment:
     put:
@@ -3001,6 +3211,41 @@ components:
         type: string
         format: uuid
 
+    AvatarExp:
+      name: exp
+      in: query
+      required: true
+      schema:
+        type: integer
+        format: int64
+      description: Unix expiry timestamp from `avatar_url`
+
+    AvatarSig:
+      name: sig
+      in: query
+      required: true
+      schema:
+        type: string
+      description: HMAC signature from `avatar_url`
+
+    AvatarVersion:
+      name: v
+      in: query
+      required: false
+      schema:
+        type: string
+      description: >
+        Cache-busting version from `avatar_url`, present for an uploaded photo. Not signed
+        and ignored by the server.
+
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      schema:
+        type: string
+      description: The `ETag` of an uploaded photo the client already holds.
+
     ClientTrainerId:
       name: trainer_id
       in: path
@@ -3135,6 +3380,43 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
+    AvatarImage:
+      description: >
+        The photo. An uploaded photo is a 512x512 JPEG with an `ETag`; a Telegram photo
+        is streamed as Telegram serves it, without one.
+      headers:
+        ETag:
+          description: Quoted etag of an uploaded photo
+          schema:
+            type: string
+        Cache-Control:
+          description: >
+            `private, max-age=86400` for an uploaded photo, `private, max-age=3600` for a
+            Telegram photo
+          schema:
+            type: string
+      content:
+        image/jpeg:
+          schema:
+            type: string
+            format: binary
+        image/png:
+          schema:
+            type: string
+            format: binary
+        image/webp:
+          schema:
+            type: string
+            format: binary
+    AvatarNotModified:
+      description: The uploaded photo matches `If-None-Match`; there is no body
+      headers:
+        ETag:
+          schema:
+            type: string
+        Cache-Control:
+          schema:
+            type: string
     QuotaExceeded:
       description: Plan quota exceeded
       content:
@@ -3343,7 +3625,7 @@ components:
 
     MeResponse:
       type: object
-      required: [user_id, email, name, created_at, roles, telegram_linked]
+      required: [user_id, email, name, created_at, roles, telegram_linked, avatar_url]
       properties:
         user_id:
           type: string
@@ -3366,6 +3648,12 @@ components:
         telegram_linked:
           type: boolean
           description: True when the account has a Telegram sign-in
+        avatar_url:
+          type: string
+          description: >
+            Signed relative URL of the user's photo, valid for 24 hours
+            (`/users/{user_id}/avatar?exp=&sig=`, plus `v=` for an uploaded photo; served
+            without a token), or an empty string when the user has no photo.
 
     Subscription:
       type: object
@@ -4523,7 +4811,7 @@ components:
 
     ClientTrainer:
       type: object
-      required: [trainer_id, trainer_display_name, linked_at, avatar_url, program_summary]
+      required: [trainer_id, trainer_display_name, linked_at, avatar_url, shares_health, program_summary]
       properties:
         trainer_id:
           type: string
@@ -4539,8 +4827,13 @@ components:
           type: string
           description: >
             Signed relative URL of the trainer's photo, valid for 24 hours
-            (`/trainer/clients/{user_id}/avatar?exp=&sig=`, served without a token),
-            or an empty string when the trainer has no photo.
+            (`/users/{user_id}/avatar?exp=&sig=`, plus `v=` for an uploaded photo; served
+            without a token), or an empty string when the trainer has no photo.
+        shares_health:
+          type: boolean
+          description: >
+            Whether the caller shares health data with this trainer. Off until
+            `PATCH /client/trainers/{trainer_id}/sharing` turns it on.
         program_summary:
           allOf:
             - $ref: "#/components/schemas/ClientTrainerProgramSummary"
@@ -4548,6 +4841,33 @@ components:
           description: >
             Where the caller stands in the program this trainer assigned. Null while
             the trainer has no active assignment for the caller.
+
+    ClientAvatarResponse:
+      type: object
+      required: [avatar_url]
+      properties:
+        avatar_url:
+          type: string
+          description: Signed relative URL of the new photo, as in `GET /auth/me`.
+
+    ClientSharingRequest:
+      type: object
+      required: [shares_health]
+      properties:
+        shares_health:
+          type: boolean
+          description: Required; `null` and a missing value are refused.
+
+    ClientSharingResponse:
+      type: object
+      required: [trainer_id, shares_health]
+      properties:
+        trainer_id:
+          type: string
+          format: uuid
+          description: trainers.id, as in the path.
+        shares_health:
+          type: boolean
 
     ClientTrainerNextDay:
       type: object
@@ -5149,8 +5469,8 @@ components:
         avatar_url:
           type: string
           description: >
-            Signed relative URL to avatar proxy (`/trainer/clients/{id}/avatar?exp=&sig=`),
-            or empty string when the client has no Telegram profile photo.
+            Signed relative URL of the client's photo (`/users/{id}/avatar?exp=&sig=`, plus
+            `v=` for an uploaded photo), or empty string when the client has no photo.
         program_assignment:
           $ref: "#/components/schemas/TrainerClientProgramSummary"
           nullable: true
@@ -5236,7 +5556,7 @@ components:
           type: string
         avatar_url:
           type: string
-          description: Signed avatar proxy URL or empty string
+          description: Signed photo URL (`/users/{id}/avatar?exp=&sig=`) or empty string
         status:
           type: string
           enum: [active, blocked]

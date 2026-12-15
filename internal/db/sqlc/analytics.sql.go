@@ -91,6 +91,7 @@ SELECT
   tc.client_user_id,
   u.display_name,
   u.avatar_file_path,
+  COALESCE(ua.etag, '')::text AS avatar_etag,
   tc.status,
   tc.created_at AS linked_at,
   (
@@ -101,6 +102,7 @@ SELECT
   ) AS last_active_at
 FROM mentorix.trainer_clients tc
 INNER JOIN mentorix.users u ON u.id = tc.client_user_id
+LEFT JOIN mentorix.user_avatars ua ON ua.user_id = u.id
 WHERE tc.trainer_id = $1
   AND tc.client_user_id = $2
 `
@@ -114,6 +116,7 @@ type GetClientAnalyticsHeaderRow struct {
 	ClientUserID   pgtype.UUID `json:"client_user_id"`
 	DisplayName    string      `json:"display_name"`
 	AvatarFilePath string      `json:"avatar_file_path"`
+	AvatarEtag     string      `json:"avatar_etag"`
 	Status         string      `json:"status"`
 	LinkedAt       time.Time   `json:"linked_at"`
 	LastActiveAt   interface{} `json:"last_active_at"`
@@ -128,6 +131,7 @@ func (q *Queries) GetClientAnalyticsHeader(ctx context.Context, arg GetClientAna
 		&i.ClientUserID,
 		&i.DisplayName,
 		&i.AvatarFilePath,
+		&i.AvatarEtag,
 		&i.Status,
 		&i.LinkedAt,
 		&i.LastActiveAt,
@@ -576,6 +580,7 @@ SELECT
   pa.client_user_id,
   u.display_name,
   u.avatar_file_path,
+  COALESCE(ua.etag, '')::text AS avatar_etag,
   pa.assigned_at,
   (
     pa.program_version_id IS DISTINCT FROM (
@@ -624,6 +629,7 @@ SELECT
   ) AS last_completed_at
 FROM mentorix.program_assignments pa
 INNER JOIN mentorix.users u ON u.id = pa.client_user_id
+LEFT JOIN mentorix.user_avatars ua ON ua.user_id = u.id
 WHERE pa.program_id = $1
   AND pa.status = 'active'
 ORDER BY u.display_name ASC, pa.client_user_id ASC
@@ -633,6 +639,7 @@ type ListProgramAnalyticsClientsRow struct {
 	ClientUserID      pgtype.UUID `json:"client_user_id"`
 	DisplayName       string      `json:"display_name"`
 	AvatarFilePath    string      `json:"avatar_file_path"`
+	AvatarEtag        string      `json:"avatar_etag"`
 	AssignedAt        time.Time   `json:"assigned_at"`
 	IsBehindLatest    bool        `json:"is_behind_latest"`
 	TotalTrainingDays int32       `json:"total_training_days"`
@@ -654,6 +661,7 @@ func (q *Queries) ListProgramAnalyticsClients(ctx context.Context, programID pgt
 			&i.ClientUserID,
 			&i.DisplayName,
 			&i.AvatarFilePath,
+			&i.AvatarEtag,
 			&i.AssignedAt,
 			&i.IsBehindLatest,
 			&i.TotalTrainingDays,
@@ -774,6 +782,7 @@ SELECT
   pa.client_user_id,
   u.display_name,
   u.avatar_file_path,
+  COALESCE(ua.etag, '')::text AS avatar_etag,
   pa.completion_cycle_id,
   (
     pa.program_version_id IS DISTINCT FROM (
@@ -786,6 +795,7 @@ SELECT
   )::boolean AS is_behind_latest
 FROM mentorix.program_assignments pa
 INNER JOIN mentorix.users u ON u.id = pa.client_user_id
+LEFT JOIN mentorix.user_avatars ua ON ua.user_id = u.id
 WHERE pa.program_id = $1
   AND pa.status = 'active'
 ORDER BY u.display_name ASC, pa.client_user_id ASC
@@ -795,6 +805,7 @@ type ListProgramWeekMatrixClientsRow struct {
 	ClientUserID      pgtype.UUID `json:"client_user_id"`
 	DisplayName       string      `json:"display_name"`
 	AvatarFilePath    string      `json:"avatar_file_path"`
+	AvatarEtag        string      `json:"avatar_etag"`
 	CompletionCycleID pgtype.UUID `json:"completion_cycle_id"`
 	IsBehindLatest    bool        `json:"is_behind_latest"`
 }
@@ -813,6 +824,7 @@ func (q *Queries) ListProgramWeekMatrixClients(ctx context.Context, programID pg
 			&i.ClientUserID,
 			&i.DisplayName,
 			&i.AvatarFilePath,
+			&i.AvatarEtag,
 			&i.CompletionCycleID,
 			&i.IsBehindLatest,
 		); err != nil {

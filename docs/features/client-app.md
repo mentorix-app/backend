@@ -32,13 +32,23 @@ The analytics answer is the signed-link page's, kept the same on purpose. The co
 
 `GET /client/trainers` lists the caller's trainers with an active link; the list rules are in [trainer-invites.md](trainer-invites.md). Each item also carries:
 
-- `avatar_url`: the trainer's photo as a signed relative URL, valid 24 hours and served without a token. It is `""` when the trainer has no photo.
+- `avatar_url`: the trainer's photo as a signed relative URL, valid 24 hours and served without a token. The trainer's uploaded photo comes first, then the Telegram photo. It is `""` when the trainer has neither ([user-avatar.md](user-avatar.md)).
+- `shares_health`: whether the caller shares health data with this trainer. It starts `false`; see [Sharing health data](#sharing-health-data).
 - `program_summary`: where the caller stands in the program this trainer assigned, or `null` while there is no active assignment. It is read from the same view of the program as `GET .../program`, so blocks limited to other clients are left out, and a day with no exercise the caller sees is a rest day. Only the current completion cycle counts.
   - `program_id`, `name` and `name_ru` name the version the caller is on.
   - `total_training_days` counts the training days the caller sees; `completed_days` counts those marked in the cycle. Rest days are neither counted nor offered as the next day.
   - `next_day` is `{week_number, day_number, day_key}` of the first training day not marked yet, in display order. It is `null` when every training day is done or the program has none.
   - `last_completed_at` is the latest mark of the cycle, or `null` when nothing is marked.
   - `has_leaderboard_next` is always `false` until the leaderboard exists.
+
+## Sharing health data
+
+`PATCH /client/trainers/{trainer_id}/sharing` sets whether the caller shares health data with that trainer. The body is `{"shares_health": true}` or `false`; the field is required and must be a boolean. The answer is `200` with `trainer_id` and `shares_health`, the value now in force.
+
+- Every link starts with `false`. Only an active link can change, and repeating the current value changes nothing.
+- `sharing_modified_at` (in `trainer_clients`) moves only when the value changes. The API does not return it.
+- Errors: `400 bad_request` for invalid JSON, a trainer id that is not a UUID, or a missing or non-boolean `shares_health`; `401` without a valid token; `403 client_not_linked` when the caller has no link with that trainer, an unknown trainer id included; `422 client_blocked` when the trainer blocked the caller; `413 payload_too_large` over 16 KB, checked after the token.
+- `GET /client/trainers` lists the same value as `shares_health` on each item.
 
 ## Marking a day
 

@@ -86,6 +86,9 @@ Day id **only** where the operation is about the day's block list (create, reord
 | `/exercises` | catalog CRUD |
 | `/admin/trainers/{user_id}/plan` | grant (`PUT`) or revoke (`DELETE`) a trainer plan |
 | `/trainer/clients/program-assignment` | bulk assign (`PUT`); read one client via `GET …/{client_user_id}/program-assignment` |
+| `/users/{user_id}/avatar` | `GET` by signed link only (no token); the older `/trainer/clients/{client_user_id}/avatar` serves the same photo |
+| `/client/avatar` | own profile photo: `PUT` (raw JPEG or PNG body), `DELETE` |
+| `/admin/users/{user_id}/avatar` | `DELETE`: admin removes a user's uploaded photo |
 | `/health`, `/health/ready` | no `created_at` |
 
 `POST /telegram/webhook` (`cmd/api/main.go`) is called only by Telegram. It is deliberately outside `api/openapi.yaml` and the contract test.

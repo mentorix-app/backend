@@ -326,15 +326,22 @@ func TestEnrichClientTrainers_emptyAndAllSkippedListsAreNotNil(t *testing.T) {
 func TestEnrichClientTrainers_signsTheAvatarOfTheTrainersUser(t *testing.T) {
 	userID := uuid.New()
 	load := func(context.Context, uuid.UUID, uuid.UUID) (*ClientTrainerProgramSummary, error) { return nil, nil }
-	items := []ClientTrainer{{TrainerID: uuid.New(), trainerUserID: userID, avatarFilePath: "p.jpg"}, {TrainerID: uuid.New()}}
+	items := []ClientTrainer{
+		{TrainerID: uuid.New(), trainerUserID: userID, avatarFilePath: "p.jpg"},
+		{TrainerID: uuid.New()},
+		{TrainerID: uuid.New(), trainerUserID: userID, avatarEtag: "0123456789abcdef0123456789abcdef"},
+	}
 
 	got, err := enrichClientTrainers(context.Background(), uuid.New(), items, "secret", load)
 
-	if err != nil || len(got) != 2 {
+	if err != nil || len(got) != 3 {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	if !strings.HasPrefix(got[0].AvatarURL, "/trainer/clients/"+userID.String()+"/avatar?exp=") || got[1].AvatarURL != "" {
+	if !strings.HasPrefix(got[0].AvatarURL, "/users/"+userID.String()+"/avatar?exp=") || strings.Contains(got[0].AvatarURL, "&v=") || got[1].AvatarURL != "" {
 		t.Fatalf("avatar urls = %q / %q", got[0].AvatarURL, got[1].AvatarURL)
+	}
+	if !strings.HasSuffix(got[2].AvatarURL, "&v=0123456789abcdef") {
+		t.Fatalf("a trainer with only an uploaded photo: avatar_url = %q, want a url with v", got[2].AvatarURL)
 	}
 }
 

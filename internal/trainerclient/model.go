@@ -48,6 +48,7 @@ type Client struct {
 	ProgramAssignment  *ClientProgramSummary `json:"program_assignment"`
 
 	avatarFilePath string `json:"-"`
+	avatarEtag     string `json:"-"`
 }
 
 type ClientListResult struct {
@@ -88,11 +89,26 @@ type ClientTrainer struct {
 	LinkedAt           time.Time `json:"linked_at"`
 	// AvatarURL is the signed relative URL of the trainer's photo, empty without one.
 	AvatarURL string `json:"avatar_url"`
+	// SharesHealth is whether the client shares health data with this trainer.
+	SharesHealth bool `json:"shares_health"`
 	// ProgramSummary is null while the trainer has no active assignment for the client.
 	ProgramSummary *ClientTrainerProgramSummary `json:"program_summary"`
 
 	trainerUserID  uuid.UUID
 	avatarFilePath string
+	avatarEtag     string
+}
+
+// SharingRequest is the body of PATCH /client/trainers/{trainer_id}/sharing. SharesHealth is a
+// pointer so that a missing value can be told from false.
+type SharingRequest struct {
+	SharesHealth *bool `json:"shares_health"`
+}
+
+// SharingResponse is the answer to PATCH /client/trainers/{trainer_id}/sharing.
+type SharingResponse struct {
+	TrainerID    uuid.UUID `json:"trainer_id"`
+	SharesHealth bool      `json:"shares_health"`
 }
 
 // ClientTrainerList is the body of GET /client/trainers, newest link first.

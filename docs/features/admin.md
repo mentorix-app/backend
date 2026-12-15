@@ -5,7 +5,7 @@
 
 ## Purpose
 
-The `admin` role is separate from `trainer` and `client`. Admins manage the global exercise catalog and trainer plans; everything else is view-only.
+The `admin` role is separate from `trainer` and `client`. Admins manage the global exercise catalog and trainer plans, and may remove a user's uploaded profile photo; everything else is view-only.
 
 ## Permissions
 
@@ -22,6 +22,7 @@ The `admin` role is separate from `trainer` and `client`. Admins manage the glob
 Contract: `api/openapi.yaml`.
 
 - `PUT /admin/trainers/{user_id}/plan`, `DELETE /admin/trainers/{user_id}/plan` — grant or revoke a plan; see [subscriptions.md](subscriptions.md).
+- `DELETE /admin/users/{user_id}/avatar` removes the user's uploaded profile photo (`204`, also when there is none); see [user-avatar.md](user-avatar.md).
 - No endpoint exists to grant the `admin` role (role is set only via database or migration).
 
 ## See also
