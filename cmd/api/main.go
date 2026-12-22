@@ -151,6 +151,29 @@ func main() {
 		IdleTimeout:  idleTimeout,
 	}
 
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
+
+	logger.Info("server started", "addr", addr, "app_env", cfg.AppEnv)
+
+	if err := serve(logger, e, server, quit, shutdownTTL, cancelLifetime, worker.Close); err != nil {
+		logger.Error("shutdown failed", "error", err)
+		os.Exit(1)
+	}
+}
+
+// serve runs server until a signal arrives on quit. It then calls stopClaims, stops the
+// server, waiting up to drainTTL for running requests, and closes the worker. The error
+// is the one from stopping the server.
+func serve(
+	logger *slog.Logger,
+	e *echo.Echo,
+	server *http.Server,
+	quit <-chan os.Signal,
+	drainTTL time.Duration,
+	stopClaims func(),
+	closeWorker func(context.Context) error,
+) error {
 	go func() {
 		if err := e.StartServer(server); err != nil && err != http.ErrServerClosed {
 			logger.Error("server failed", "error", err)
@@ -158,28 +181,22 @@ func main() {
 		}
 	}()
 
-	logger.Info("server started", "addr", addr, "app_env", cfg.AppEnv)
-
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
 	<-quit
 
 	logger.Info("shutting down")
-	cancelLifetime()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTTL)
+	stopClaims()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), drainTTL)
 	defer cancel()
-	shutdownErr := e.Shutdown(shutdownCtx)
+	// Not e.Shutdown: it stops e.Server and e.TLSServer, not the server passed to StartServer.
+	shutdownErr := server.Shutdown(shutdownCtx)
 
 	// Queued notifications stay in the database. Wait for the one in flight to be sent
 	// and marked before the deferred pool close.
 	closeCtx, cancelClose := context.WithTimeout(context.Background(), workerCloseTTL)
 	defer cancelClose()
-	if err := worker.Close(closeCtx); err != nil {
+	if err := closeWorker(closeCtx); err != nil {
 		logger.Error("notification worker close failed", "error", err)
 	}
 
-	if shutdownErr != nil {
-		logger.Error("shutdown failed", "error", shutdownErr)
-		os.Exit(1)
-	}
+	return shutdownErr
 }
