@@ -497,26 +497,34 @@ func (q *Queries) UpdateProgramAssignment(ctx context.Context, arg UpdateProgram
 
 const updateProgramAssignmentVersion = `-- name: UpdateProgramAssignmentVersion :execrows
 UPDATE mentorix.program_assignments
-SET program_version_id = $2,
-    modified_at = $3,
-    modified_by = $4
-WHERE id = $1
+SET program_version_id = $1,
+    modified_at = $2,
+    modified_by = $3
+WHERE id = $4
   AND status = 'active'
+  AND program_id = $5
+  AND program_version_id = $6
 `
 
 type UpdateProgramAssignmentVersionParams struct {
-	ID               pgtype.UUID `json:"id"`
-	ProgramVersionID pgtype.UUID `json:"program_version_id"`
-	ModifiedAt       time.Time   `json:"modified_at"`
-	ModifiedBy       pgtype.UUID `json:"modified_by"`
+	ProgramVersionID     pgtype.UUID `json:"program_version_id"`
+	ModifiedAt           time.Time   `json:"modified_at"`
+	ModifiedBy           pgtype.UUID `json:"modified_by"`
+	ID                   pgtype.UUID `json:"id"`
+	ReadProgramID        pgtype.UUID `json:"read_program_id"`
+	ReadProgramVersionID pgtype.UUID `json:"read_program_version_id"`
 }
 
+// Changes nothing unless the assignment is still on the program and version the caller
+// read: a concurrent reassignment or sync wins and the caller reads the row again.
 func (q *Queries) UpdateProgramAssignmentVersion(ctx context.Context, arg UpdateProgramAssignmentVersionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateProgramAssignmentVersion,
-		arg.ID,
 		arg.ProgramVersionID,
 		arg.ModifiedAt,
 		arg.ModifiedBy,
+		arg.ID,
+		arg.ReadProgramID,
+		arg.ReadProgramVersionID,
 	)
 	if err != nil {
 		return 0, err

@@ -37,8 +37,3 @@ SELECT u.display_name
 FROM mentorix.trainers t
 INNER JOIN mentorix.users u ON u.id = t.user_id
 WHERE t.id = $1;
-
--- name: GetProgramVersionDisplayByID :one
-SELECT name, name_ru
-FROM mentorix.program_versions
-WHERE id = $1;

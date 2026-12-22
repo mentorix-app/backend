@@ -92,7 +92,7 @@ func TestLastActiveAt_clientListCountsOnlyThisTrainersCompletions(t *testing.T) 
 	svc := trainerclient.NewService(pool, program.NewService(pool), trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	trainerAUser, trainerA := newTrainerWithID(t, pool, "la-list-a@test.com", "Trainer A")
 	trainerBUser, trainerB := newTrainerWithID(t, pool, "la-list-b@test.com", "Trainer B")
@@ -142,7 +142,7 @@ func TestLastActiveAt_adminListCountsOnlyTheSelectedLinksTrainer(t *testing.T) {
 	svc := trainerclient.NewService(pool, program.NewService(pool), trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	_, trainerA := newTrainerWithID(t, pool, "la-admin-a@test.com", "Trainer A")
 	_, trainerB := newTrainerWithID(t, pool, "la-admin-b@test.com", "Trainer B")

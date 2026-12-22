@@ -15,6 +15,7 @@ import (
 	"mentorix-backend/internal/exercise"
 	"mentorix-backend/internal/health"
 	httpx "mentorix-backend/internal/http"
+	"mentorix-backend/internal/notification"
 	"mentorix-backend/internal/program"
 	"mentorix-backend/internal/subscription"
 	"mentorix-backend/internal/trainerclient"
@@ -125,6 +126,8 @@ func schemaBindings() []schemaBinding {
 		{name: "ClientSticker", typ: reflect.TypeOf(clientsticker.Sticker{})},
 		{name: "ClientStickerPut", typ: reflect.TypeOf(clientsticker.PutRequest{})},
 		{name: "ClientStickerList", typ: reflect.TypeOf(clientsticker.ListResponse{})},
+		{name: "NotificationSettings", typ: reflect.TypeOf(notification.Settings{})},
+		{name: "NotificationSettingsPut", typ: reflect.TypeOf(notification.SettingsRequest{})},
 		{name: "CompletionComment", typ: reflect.TypeOf(workoutcomment.Comment{})},
 		{name: "GrantPlanRequest", typ: reflect.TypeOf(admin.GrantPlanRequest{})},
 		{name: "CreateCompletionCommentRequest", typ: reflect.TypeOf(workoutcomment.CreateCompletionCommentRequest{})},

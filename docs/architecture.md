@@ -4,6 +4,7 @@
 
 - **Go monolith:** single deployment with REST (Echo v4), PostgreSQL, and Redis.
 - Auth built in Go and Postgres (no Supabase).
+- **Background work:** the notification worker runs inside the API process and reads a PostgreSQL outbox table. There is no queue service and no separate worker ([features/notifications.md](features/notifications.md)).
 
 ## Tech stack
 
@@ -16,12 +17,12 @@
 | Deployment | Render Blueprint ([`render.yaml`](../render.yaml)): stage from `main`; CI-gated Deploy Hook |
 | Logs | `log/slog`, request ID |
 
-Migrations: version **39**, checked by `./scripts/migrate-check.sh`.
+Migrations: version **40**, checked by `./scripts/migrate-check.sh`.
 
 ## Layout
 
 ```text
-cmd/api/           — REST + Telegram webhook + push
+cmd/api/           — REST + Telegram webhook + notification worker
 cmd/janitor/       — one-off cleanup of stale rows
 cmd/refresh-fingerprints/ — pre-deploy: rewrites stored program version fingerprints
 internal/app/      — mounts all OpenAPI routes; shared by cmd/api and the contract test

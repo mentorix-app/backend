@@ -1,39 +1,53 @@
+// Package telegramnotify holds the Telegram side of notifications: the message texts and
+// the call that sends them. internal/notification decides what is sent and when.
 package telegramnotify
 
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 
 	"mentorix-backend/internal/telegram"
 )
 
+// Sender sends one Telegram message. A refusal by Telegram is returned as a wrapped
+// *tgbotapi.Error, with its code and retry_after.
 type Sender interface {
 	SendMessage(ctx context.Context, chatID int64, text string) error
-}
-
-type noopSender struct{}
-
-func (noopSender) SendMessage(context.Context, int64, string) error {
-	return nil
 }
 
 type botAPISender struct {
 	api *tgbotapi.BotAPI
 }
 
-func (s *botAPISender) SendMessage(_ context.Context, chatID int64, text string) error {
-	msg := tgbotapi.NewMessage(chatID, text)
-	if _, err := s.api.Send(msg); err != nil {
+// contextClient gives the requests of a BotAPI call a context: the library takes none.
+type contextClient struct {
+	ctx    context.Context
+	client tgbotapi.HTTPClient
+}
+
+func (c contextClient) Do(req *http.Request) (*http.Response, error) {
+	return c.client.Do(req.WithContext(c.ctx))
+}
+
+func (s *botAPISender) SendMessage(ctx context.Context, chatID int64, text string) error {
+	api := *s.api
+	api.Client = contextClient{ctx: ctx, client: s.api.Client}
+	// Request, not Send: Send also decodes the returned message, and a decoding failure
+	// after Telegram accepted it would send the message again.
+	if _, err := api.Request(tgbotapi.NewMessage(chatID, text)); err != nil {
 		return fmt.Errorf("telegram sendMessage: %w", telegram.StripURL(err))
 	}
 	return nil
 }
 
+// NewSender builds the Bot API sender. Without a token there is no sender: do not call it.
 func NewSender(botToken string) Sender {
-	if botToken == "" {
-		return noopSender{}
-	}
-	return &botAPISender{api: telegram.NewBotAPI(botToken)}
+	return newSender(telegram.NewBotAPI(botToken))
+}
+
+func newSender(api *tgbotapi.BotAPI) Sender {
+	return &botAPISender{api: api}
 }

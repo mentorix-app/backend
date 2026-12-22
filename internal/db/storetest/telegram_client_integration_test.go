@@ -27,7 +27,7 @@ func TestTelegramClient_program(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, activeStore, nil)
+	}, activeStore)
 
 	invite, err := svc.CreateInvite(ctx, trainerUserID)
 	if err != nil {
@@ -136,7 +136,7 @@ func TestTelegramClient_setActiveTrainerTwoTrainers(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, activeStore, nil)
+	}, activeStore)
 
 	inviteA, err := svc.CreateInvite(ctx, trainerA)
 	if err != nil {
@@ -232,7 +232,7 @@ func TestTelegramClient_beforeProgramAssignment(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	invite, err := svc.CreateInvite(ctx, trainerUserID)
 	if err != nil {
@@ -296,7 +296,7 @@ func TestTelegramClient_programHidesRestrictedBlock(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	inviteA, err := svc.CreateInvite(ctx, trainerUserID)
 	if err != nil {

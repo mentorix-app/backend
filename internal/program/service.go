@@ -67,21 +67,12 @@ type QuotaChecker interface {
 }
 
 type Service struct {
-	store    programStore
-	roles    auth.RoleQuerier
-	notifier ProgramNotifier
-	quota    QuotaChecker
-}
-
-type ProgramNotifier interface {
-	NotifyProgramSynced(ctx context.Context, clientUserID, trainerID, programVersionID uuid.UUID) error
+	store programStore
+	roles auth.RoleQuerier
+	quota QuotaChecker
 }
 
 type ServiceOption func(*Service)
-
-func WithProgramNotifier(n ProgramNotifier) ServiceOption {
-	return func(s *Service) { s.notifier = n }
-}
 
 func WithQuotaChecker(q QuotaChecker) ServiceOption {
 	return func(s *Service) { s.quota = q }

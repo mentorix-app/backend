@@ -40,7 +40,6 @@ type Service struct {
 	roles         auth.RoleQuerier
 	invites       InviteSettings
 	activeTrainer ActiveTrainerStore
-	notifier      ProgramNotifier
 	quota         *subscription.Checker
 	completions   completionLog
 	jwtSecret     string
@@ -56,18 +55,13 @@ func WithAvatarSupport(jwtSecret string, photos ProfilePhotoFetcher) ServiceOpti
 	}
 }
 
-type ProgramNotifier interface {
-	NotifyProgramAssigned(ctx context.Context, clientUserID, trainerID, programVersionID uuid.UUID) error
-}
-
-func NewService(pool *pgxpool.Pool, programs ClientProgramService, invites InviteSettings, activeTrainer ActiveTrainerStore, notifier ProgramNotifier, opts ...ServiceOption) *Service {
+func NewService(pool *pgxpool.Pool, programs ClientProgramService, invites InviteSettings, activeTrainer ActiveTrainerStore, opts ...ServiceOption) *Service {
 	s := &Service{
 		store:         NewStore(pool),
 		programs:      programs,
 		roles:         sqlc.New(pool),
 		invites:       invites,
 		activeTrainer: activeTrainer,
-		notifier:      notifier,
 		quota:         subscription.NewChecker(pool),
 		completions:   workoutcompletion.NewService(pool),
 	}
@@ -234,14 +228,5 @@ func (s *Service) GetClientProgramAssignment(ctx context.Context, trainerUserID,
 }
 
 func (s *Service) BulkSetClientProgramAssignment(ctx context.Context, trainerUserID uuid.UUID, req program.BulkSetClientProgramAssignmentRequest) (program.BulkAssignmentResult, error) {
-	result, err := s.programs.BulkSetClientProgramAssignment(ctx, trainerUserID, req)
-	if err != nil {
-		return program.BulkAssignmentResult{}, err
-	}
-	if s.notifier != nil {
-		for _, assignment := range result.Assigned {
-			_ = s.notifier.NotifyProgramAssigned(ctx, assignment.ClientUserID, assignment.TrainerID, assignment.ProgramVersionID)
-		}
-	}
-	return result, nil
+	return s.programs.BulkSetClientProgramAssignment(ctx, trainerUserID, req)
 }

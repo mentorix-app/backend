@@ -163,7 +163,7 @@ func TestSubscription_clientInviteQuota(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	for i := 0; i < 3; i++ {
 		invite, err := svc.CreateInvite(ctx, trainerUserID)

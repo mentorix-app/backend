@@ -26,16 +26,7 @@ func (s *Service) SyncAssignments(ctx context.Context, userID, programID uuid.UU
 	if err := validateAssignmentSyncRequest(req); err != nil {
 		return AssignmentSyncResult{}, err
 	}
-	result, err := s.store.SyncProgramAssignments(ctx, userID, programID, req)
-	if err != nil {
-		return AssignmentSyncResult{}, err
-	}
-	if s.notifier != nil {
-		for _, a := range result.Synced {
-			_ = s.notifier.NotifyProgramSynced(ctx, a.ClientUserID, a.TrainerID, a.ProgramVersionID)
-		}
-	}
-	return result, nil
+	return s.store.SyncProgramAssignments(ctx, userID, programID, req)
 }
 
 func validateAssignmentSyncRequest(req AssignmentSyncRequest) error {

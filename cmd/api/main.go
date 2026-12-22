@@ -30,7 +30,9 @@ const (
 	bodyLimit    = "1M"
 	shutdownTTL  = 10 * time.Second
 
-	notifierCloseTTL = 10 * time.Second
+	// workerCloseTTL covers one delivery (notification.DeliveryBudget). With shutdownTTL
+	// and notification.CloseGrace it stays under the 30 seconds Render allows.
+	workerCloseTTL = 15 * time.Second
 
 	webhookRetryPause = 30 * time.Second
 )
@@ -102,7 +104,14 @@ func main() {
 		Redis:  rdb,
 		Logger: logger,
 	})
-	notifier := mounted.Notifier
+	worker := mounted.Worker
+	if worker != nil {
+		if !worker.Sends() {
+			logger.Info("telegram bot token not configured; notifications are queued and expire unsent")
+		}
+		// Claims stop when lifetimeCtx is cancelled, at the start of the shutdown.
+		worker.Start(lifetimeCtx)
+	}
 
 	if pool != nil {
 		// The webhook is outside OpenAPI, so it is mounted here and not by app.Mount.
@@ -161,12 +170,12 @@ func main() {
 	defer cancel()
 	shutdownErr := e.Shutdown(shutdownCtx)
 
-	// Requests have stopped, so no new notifications arrive; send what is
-	// queued before the deferred pool close.
-	closeCtx, cancelClose := context.WithTimeout(context.Background(), notifierCloseTTL)
+	// Queued notifications stay in the database. Wait for the one in flight to be sent
+	// and marked before the deferred pool close.
+	closeCtx, cancelClose := context.WithTimeout(context.Background(), workerCloseTTL)
 	defer cancelClose()
-	if err := notifier.Close(closeCtx); err != nil {
-		logger.Error("notifier close failed", "error", err)
+	if err := worker.Close(closeCtx); err != nil {
+		logger.Error("notification worker close failed", "error", err)
 	}
 
 	if shutdownErr != nil {

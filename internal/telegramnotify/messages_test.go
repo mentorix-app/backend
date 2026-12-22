@@ -6,7 +6,7 @@ import (
 )
 
 func TestAssignedMessage(t *testing.T) {
-	got := assignedMessage("Иван", "Сила")
+	got := AssignedMessage("Иван", "Сила")
 	want := "Тренер Иван назначил вам программу «Сила».\n\nОткройте «Программа» в меню."
 	if got != want {
 		t.Fatalf("message = %q, want %q", got, want)
@@ -14,7 +14,7 @@ func TestAssignedMessage(t *testing.T) {
 }
 
 func TestSyncedMessage(t *testing.T) {
-	got := syncedMessage("Иван", "Сила")
+	got := SyncedMessage("Иван", "Сила")
 	want := "Тренер Иван обновил вашу программу «Сила».\n\nОткройте «Программа» в меню, чтобы посмотреть изменения."
 	if got != want {
 		t.Fatalf("message = %q, want %q", got, want)
@@ -22,7 +22,7 @@ func TestSyncedMessage(t *testing.T) {
 }
 
 func TestWorkoutCommentMessage(t *testing.T) {
-	got := workoutCommentMessage("Иван", WorkoutComment{
+	got := WorkoutCommentMessage("Иван", WorkoutComment{
 		ProgramName:   "Strength",
 		ProgramNameRu: "Сила",
 		WeekNumber:    2,
@@ -40,7 +40,7 @@ func TestWorkoutCommentMessage(t *testing.T) {
 
 func TestWorkoutCommentMessage_truncatesLongResult(t *testing.T) {
 	long := strings.Repeat("ы", maxResultQuoteLen+100)
-	got := workoutCommentMessage("Иван", WorkoutComment{
+	got := WorkoutCommentMessage("Иван", WorkoutComment{
 		ProgramName: "Strength",
 		WeekNumber:  1,
 		DayNumber:   1,
@@ -75,14 +75,14 @@ func TestTruncateRunes(t *testing.T) {
 }
 
 func TestProgramDisplayName_prefersRu(t *testing.T) {
-	got := programDisplayName("Strength", "Сила")
+	got := ProgramDisplayName("Strength", "Сила")
 	if got != "Сила" {
 		t.Fatalf("name = %q, want Сила", got)
 	}
 }
 
 func TestProgramDisplayName_fallsBackToName(t *testing.T) {
-	got := programDisplayName("Strength", "")
+	got := ProgramDisplayName("Strength", "")
 	if got != "Strength" {
 		t.Fatalf("name = %q, want Strength", got)
 	}

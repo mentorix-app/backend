@@ -36,7 +36,7 @@ func TestTrainerInvite_acceptAndListClients(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	invite, err := svc.CreateInvite(ctx, trainerUserID)
 	if err != nil {
@@ -120,7 +120,7 @@ func TestTrainerInvite_notFound(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	_, err := svc.AcceptInvite(ctx, trainerclient.AcceptInviteRequest{
 		Token:          "missing-token",
@@ -142,7 +142,7 @@ func TestTrainerInvite_existingTelegramSecondTrainer(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	inviteA, err := svc.CreateInvite(ctx, trainerA)
 	if err != nil {
@@ -195,7 +195,7 @@ func TestTrainerInvite_createForbiddenForNonTrainer(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	_, err := pool.Exec(ctx, `DELETE FROM mentorix.trainers WHERE user_id = $1`, userID)
 	if err != nil {
@@ -216,7 +216,7 @@ func TestTrainerInvite_notConfigured(t *testing.T) {
 	progSvc := program.NewService(pool)
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		InviteTTL: time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	_, err := svc.CreateInvite(ctx, trainerUserID)
 	if !errors.Is(err, trainerclient.ErrInviteNotConfigured) {
@@ -237,7 +237,7 @@ func TestTrainerInvite_adminListsAllClients(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	acceptClient := func(trainerUserID uuid.UUID, telegramID, name string) {
 		t.Helper()
@@ -301,7 +301,7 @@ func TestTrainerInvite_adminSeesMostRecentLink(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	acceptClient := func(trainerUserID uuid.UUID, telegramID, name string) uuid.UUID {
 		t.Helper()
@@ -386,7 +386,7 @@ func TestTrainerInvite_listForbiddenForNonTrainer(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	_, err = svc.ListClients(ctx, userID, trainerclient.DefaultListParams())
 	if !errors.Is(err, program.ErrForbidden) {
@@ -404,7 +404,7 @@ func TestTrainerInvite_acceptWithEmptyDisplayName(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	invite, err := svc.CreateInvite(ctx, trainerUserID)
 	if err != nil {
@@ -439,7 +439,7 @@ func TestTrainerInvite_listClientsSearchAndSort(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	names := []string{"Charlie", "Alice", "Bob"}
 	for i, name := range names {
@@ -510,7 +510,7 @@ func TestTrainerInvite_expired(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	invite, err := svc.CreateInvite(ctx, trainerUserID)
 	if err != nil {
@@ -543,7 +543,7 @@ func TestTrainerInvite_consumedByOtherUser(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	invite, err := svc.CreateInvite(ctx, trainerUserID)
 	if err != nil {
@@ -600,7 +600,7 @@ func TestTrainerInvite_blockedClient(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	invite, err := svc.CreateInvite(ctx, trainerUserID)
 	if err != nil {
@@ -628,7 +628,7 @@ func TestTrainerInvite_handlersCreateListAccept(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 	h := trainerclient.NewHandlers(svc, pool, "test-jwt-secret-at-least-32-chars-long")
 	e := echo.New()
 
@@ -679,7 +679,7 @@ func TestTrainerClient_listIncludesAvatarURL(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil,
+	}, trainerclient.NewMemoryActiveTrainerStore(),
 		trainerclient.WithAvatarSupport(jwtSecret, nil),
 	)
 
@@ -755,7 +755,7 @@ func TestTrainerClient_refreshTelegramAvatar(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil,
+	}, trainerclient.NewMemoryActiveTrainerStore(),
 		trainerclient.WithAvatarSupport("test-jwt-secret-at-least-32-chars-long", integrationPhotos{path: "photos/refreshed.jpg"}),
 	)
 
@@ -796,7 +796,7 @@ func TestTrainerClient_listIncludesProgramAssignmentNames(t *testing.T) {
 	svc := trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	invite, err := svc.CreateInvite(ctx, trainerUserID)
 	if err != nil {
@@ -925,7 +925,7 @@ func TestTrainerInvite_concurrentFirstAcceptSameTelegramUser(t *testing.T) {
 	svc := trainerclient.NewService(pool, program.NewService(pool), trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 
 	const iterations = 20
 	for i := range iterations {

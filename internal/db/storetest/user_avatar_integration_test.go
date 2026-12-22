@@ -287,7 +287,7 @@ func TestAvatarProducers_aUserWithOnlyAnUploadedPhotoGetsAURL(t *testing.T) {
 	svc := trainerclient.NewService(pool, program.NewService(pool), trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil, trainerclient.WithAvatarSupport(avatarTestSecret, nil))
+	}, trainerclient.NewMemoryActiveTrainerStore(), trainerclient.WithAvatarSupport(avatarTestSecret, nil))
 	trainer := newTrainer(t, pool, "avp-trainer@test.com", "Trainer")
 	plain := newTrainer(t, pool, "avp-plain@test.com", "Plain Trainer")
 	client := newTrainer(t, pool, "avp-client@test.com", "Client")

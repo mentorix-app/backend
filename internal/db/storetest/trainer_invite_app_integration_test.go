@@ -39,7 +39,7 @@ func newAppInviteEnv(t *testing.T) appInviteEnv {
 	svc := trainerclient.NewService(pool, program.NewService(pool), trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 	return appInviteEnv{pool: pool, auth: auth.NewStore(pool), svc: svc, store: trainerclient.NewStore(pool)}
 }
 

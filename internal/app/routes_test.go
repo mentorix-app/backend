@@ -107,7 +107,7 @@ func TestMount_withoutPoolServesOnlyHealthAndWarns(t *testing.T) {
 	if want := "GET /app/config,GET /health,GET /health/ready"; got != want {
 		t.Fatalf("routes = %s, want %s", got, want)
 	}
-	if res.Notifier != nil || res.TrainerClient != nil {
+	if res.Worker != nil || res.TrainerClient != nil {
 		t.Fatalf("result = %+v, want zero value without a pool", res)
 	}
 	if !strings.Contains(logs.String(), "DATABASE_URL not set; auth, exercise, and program routes are disabled") {
@@ -115,20 +115,21 @@ func TestMount_withoutPoolServesOnlyHealthAndWarns(t *testing.T) {
 	}
 }
 
-func TestMount_notifierOnlyWithBotToken(t *testing.T) {
+// The worker exists with and without a bot token, so queued rows expire either way; it
+// sends only with one. Mount does not start it.
+func TestMount_workerSendsOnlyWithBotToken(t *testing.T) {
 	pool := lazyPool(t)
 
 	withToken := app.Mount(echo.New(), app.Deps{Config: productionLikeConfig(), Pool: pool, Logger: slog.Default()})
-	if withToken.Notifier == nil || withToken.TrainerClient == nil {
-		t.Fatalf("result with token = %+v, want notifier and trainer client", withToken)
+	if withToken.Worker == nil || !withToken.Worker.Sends() || withToken.TrainerClient == nil {
+		t.Fatalf("result with token = %+v, want a sending worker and trainer client", withToken)
 	}
-	t.Cleanup(func() { _ = withToken.Notifier.Close(context.Background()) })
 
 	cfg := productionLikeConfig()
 	cfg.BotToken = ""
 	noToken := app.Mount(echo.New(), app.Deps{Config: cfg, Pool: pool, Logger: slog.Default()})
-	if noToken.Notifier != nil {
-		t.Fatal("notifier created without a bot token")
+	if noToken.Worker == nil || noToken.Worker.Sends() {
+		t.Fatalf("result without token = %+v, want a worker that does not send", noToken)
 	}
 	if noToken.TrainerClient == nil {
 		t.Fatal("trainer client missing without a bot token")
@@ -139,10 +140,7 @@ func TestMount_notifierOnlyWithBotToken(t *testing.T) {
 // endpoint is either missing from the server or open to anyone.
 func TestMount_servesDeleteMeBehindTheToken(t *testing.T) {
 	e := echo.New()
-	res := app.Mount(e, app.Deps{Config: productionLikeConfig(), Pool: lazyPool(t), Logger: slog.Default()})
-	if res.Notifier != nil {
-		t.Cleanup(func() { _ = res.Notifier.Close(context.Background()) })
-	}
+	app.Mount(e, app.Deps{Config: productionLikeConfig(), Pool: lazyPool(t), Logger: slog.Default()})
 
 	if !slices.Contains(routeSet(e), "DELETE /auth/me") {
 		t.Fatalf("DELETE /auth/me is not mounted; routes: %v", routeSet(e))
@@ -164,10 +162,7 @@ func TestMount_passesAppleAndroidPackageToCallback(t *testing.T) {
 	cfg := productionLikeConfig()
 	cfg.AppleAndroidPackage = "com.mentorix.mobile"
 	e := echo.New()
-	res := app.Mount(e, app.Deps{Config: cfg, Pool: lazyPool(t), Logger: slog.Default()})
-	if res.Notifier != nil {
-		t.Cleanup(func() { _ = res.Notifier.Close(context.Background()) })
-	}
+	app.Mount(e, app.Deps{Config: cfg, Pool: lazyPool(t), Logger: slog.Default()})
 
 	form := url.Values{"state": {"s"}, "code": {"c"}}
 	req := httptest.NewRequest(http.MethodPost, "/auth/apple/callback", strings.NewReader(form.Encode()))
@@ -201,10 +196,7 @@ func TestMount_installsTheErrorHandler(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := echo.New()
-			res := app.Mount(e, tt.deps(t))
-			if res.Notifier != nil {
-				t.Cleanup(func() { _ = res.Notifier.Close(context.Background()) })
-			}
+			app.Mount(e, tt.deps(t))
 
 			unknown := httptest.NewRecorder()
 			e.ServeHTTP(unknown, httptest.NewRequest(http.MethodGet, "/does-not-exist", nil))
@@ -231,10 +223,7 @@ func TestMount_installsTheErrorHandler(t *testing.T) {
 // served and sit behind the token, one trainer per path.
 func TestMount_servesTheClientAppRoutesBehindTheToken(t *testing.T) {
 	e := echo.New()
-	res := app.Mount(e, app.Deps{Config: productionLikeConfig(), Pool: lazyPool(t), Logger: slog.Default()})
-	if res.Notifier != nil {
-		t.Cleanup(func() { _ = res.Notifier.Close(context.Background()) })
-	}
+	app.Mount(e, app.Deps{Config: productionLikeConfig(), Pool: lazyPool(t), Logger: slog.Default()})
 	trainerID := "11111111-1111-1111-1111-111111111111"
 
 	for _, rt := range []struct{ method, path, route string }{
@@ -250,6 +239,8 @@ func TestMount_servesTheClientAppRoutesBehindTheToken(t *testing.T) {
 		{http.MethodDelete, "/admin/users/" + trainerID + "/avatar", "DELETE /admin/users/:user_id/avatar"},
 		{http.MethodPut, "/client/stickers/2026-12-09", "PUT /client/stickers/:date"},
 		{http.MethodDelete, "/client/stickers/2026-12-09", "DELETE /client/stickers/:date"},
+		{http.MethodGet, "/client/notification-settings", "GET /client/notification-settings"},
+		{http.MethodPut, "/client/notification-settings", "PUT /client/notification-settings"},
 	} {
 		if !slices.Contains(routeSet(e), rt.route) {
 			t.Errorf("%s is not mounted; routes: %v", rt.route, routeSet(e))
@@ -274,10 +265,7 @@ func TestMount_servesTheClientAppRoutesBehindTheToken(t *testing.T) {
 // or wrong one is 401 from the handler (not from a token check) and a bad id is 400.
 func TestMount_servesThePhotoLinksWithoutAToken(t *testing.T) {
 	e := echo.New()
-	res := app.Mount(e, app.Deps{Config: productionLikeConfig(), Pool: lazyPool(t), Logger: slog.Default()})
-	if res.Notifier != nil {
-		t.Cleanup(func() { _ = res.Notifier.Close(context.Background()) })
-	}
+	app.Mount(e, app.Deps{Config: productionLikeConfig(), Pool: lazyPool(t), Logger: slog.Default()})
 	id := "11111111-1111-1111-1111-111111111111"
 
 	for _, rt := range []struct{ path, route string }{
@@ -305,10 +293,7 @@ func TestMount_servesThePhotoLinksWithoutAToken(t *testing.T) {
 // stale client gets the plain unknown-route answer instead of a validation error.
 func TestMount_doesNotServeEmailPasswordSignIn(t *testing.T) {
 	e := echo.New()
-	res := app.Mount(e, app.Deps{Config: productionLikeConfig(), Pool: lazyPool(t), Logger: slog.Default()})
-	if res.Notifier != nil {
-		t.Cleanup(func() { _ = res.Notifier.Close(context.Background()) })
-	}
+	app.Mount(e, app.Deps{Config: productionLikeConfig(), Pool: lazyPool(t), Logger: slog.Default()})
 
 	for _, path := range []string{"/auth/register", "/auth/login"} {
 		t.Run(path, func(t *testing.T) {
