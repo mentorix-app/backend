@@ -8,6 +8,6 @@ func testHandlers(programs trainerclient.ClientProgramService) *trainerclient.Ha
 	svc := trainerclient.NewService(nil, programs, trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           0,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 	return trainerclient.NewHandlers(svc, nil, "test-jwt-secret-at-least-32-chars-long")
 }

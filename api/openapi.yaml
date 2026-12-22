@@ -1581,6 +1581,69 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /client/notification-settings:
+    get:
+      tags: [client]
+      summary: Get the signed-in user's notification settings
+      description: >
+        Which notification categories the caller wants, on every channel. Every category is
+        on until the caller saves a choice. Any signed-in user, no role required.
+      operationId: clientGetNotificationSettings
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The settings in force
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationSettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      tags: [client]
+      summary: Replace the notification settings
+      description: >
+        Full replace: all five fields are required. The choice applies to notifications
+        that have not been sent yet. Any signed-in user, no role required. The body is
+        limited to 16000 bytes.
+      operationId: clientPutNotificationSettings
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationSettingsPut"
+      responses:
+        "200":
+          description: The settings as stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationSettings"
+        "400":
+          description: Invalid JSON, or a missing, `null` or non-boolean field (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The signed-in account no longer exists (code `user_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The body is over 16000 bytes (code `payload_too_large`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /client/stickers:
     get:
       tags: [client]
@@ -4849,6 +4912,46 @@ components:
         avatar_url:
           type: string
           description: Signed relative URL of the new photo, as in `GET /auth/me`.
+
+    NotificationSettings:
+      type: object
+      required: [trainer_replies, program_updates, leaderboard_new, leaderboard_overtaken, leaderboard_reactions]
+      properties:
+        trainer_replies:
+          type: boolean
+          description: The trainer replied to a result.
+        program_updates:
+          type: boolean
+          description: A program was assigned or updated.
+        leaderboard_new:
+          type: boolean
+          description: A new leaderboard.
+        leaderboard_overtaken:
+          type: boolean
+          description: Another athlete overtook the user.
+        leaderboard_reactions:
+          type: boolean
+          description: Reactions to the user's result.
+
+    NotificationSettingsPut:
+      type: object
+      required: [trainer_replies, program_updates, leaderboard_new, leaderboard_overtaken, leaderboard_reactions]
+      properties:
+        trainer_replies:
+          type: boolean
+          description: The trainer replied to a result.
+        program_updates:
+          type: boolean
+          description: A program was assigned or updated.
+        leaderboard_new:
+          type: boolean
+          description: A new leaderboard.
+        leaderboard_overtaken:
+          type: boolean
+          description: Another athlete overtook the user.
+        leaderboard_reactions:
+          type: boolean
+          description: Reactions to the user's result.
 
     ClientSharingRequest:
       type: object

@@ -85,6 +85,21 @@ type MentorixExercise struct {
 	OwnerTrainerID  pgtype.UUID        `json:"owner_trainer_id"`
 }
 
+type MentorixNotificationOutbox struct {
+	ID            pgtype.UUID        `json:"id"`
+	UserID        pgtype.UUID        `json:"user_id"`
+	EventType     string             `json:"event_type"`
+	Payload       []byte             `json:"payload"`
+	DedupeKey     *string            `json:"dedupe_key"`
+	Status        string             `json:"status"`
+	Channel       *string            `json:"channel"`
+	Attempts      int32              `json:"attempts"`
+	NextAttemptAt time.Time          `json:"next_attempt_at"`
+	LastError     string             `json:"last_error"`
+	CreatedAt     time.Time          `json:"created_at"`
+	SentAt        pgtype.Timestamptz `json:"sent_at"`
+}
+
 type MentorixProgram struct {
 	ID              pgtype.UUID        `json:"id"`
 	CreatedBy       pgtype.UUID        `json:"created_by"`
@@ -305,6 +320,16 @@ type MentorixUserLinkCode struct {
 	ExpiresAt  time.Time          `json:"expires_at"`
 	ConsumedAt pgtype.Timestamptz `json:"consumed_at"`
 	CreatedAt  time.Time          `json:"created_at"`
+}
+
+type MentorixUserNotificationSetting struct {
+	UserID               pgtype.UUID `json:"user_id"`
+	TrainerReplies       bool        `json:"trainer_replies"`
+	ProgramUpdates       bool        `json:"program_updates"`
+	LeaderboardNew       bool        `json:"leaderboard_new"`
+	LeaderboardOvertaken bool        `json:"leaderboard_overtaken"`
+	LeaderboardReactions bool        `json:"leaderboard_reactions"`
+	ModifiedAt           time.Time   `json:"modified_at"`
 }
 
 type MentorixUserRole struct {

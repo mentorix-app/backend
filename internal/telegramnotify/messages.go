@@ -9,23 +9,37 @@ import (
 // notification so the whole message stays well under Telegram's 4096-char limit.
 const maxResultQuoteLen = 500
 
-func programDisplayName(name, nameRu string) string {
+// WorkoutComment is what the "trainer commented on your result" message shows.
+type WorkoutComment struct {
+	ProgramName   string
+	ProgramNameRu string
+	WeekNumber    int
+	DayNumber     int
+	ResultText    string
+	CommentText   string
+}
+
+// ProgramDisplayName prefers the Russian program name.
+func ProgramDisplayName(name, nameRu string) string {
 	if strings.TrimSpace(nameRu) != "" {
 		return strings.TrimSpace(nameRu)
 	}
 	return strings.TrimSpace(name)
 }
 
-func assignedMessage(trainerName, programName string) string {
+// AssignedMessage tells a client that a program was assigned.
+func AssignedMessage(trainerName, programName string) string {
 	return "Тренер " + trainerName + " назначил вам программу «" + programName + "».\n\nОткройте «Программа» в меню."
 }
 
-func syncedMessage(trainerName, programName string) string {
+// SyncedMessage tells a client that their program was updated.
+func SyncedMessage(trainerName, programName string) string {
 	return "Тренер " + trainerName + " обновил вашу программу «" + programName + "».\n\nОткройте «Программа» в меню, чтобы посмотреть изменения."
 }
 
-func workoutCommentMessage(trainerName string, c WorkoutComment) string {
-	programName := programDisplayName(c.ProgramName, c.ProgramNameRu)
+// WorkoutCommentMessage quotes the client's result and the trainer's reply.
+func WorkoutCommentMessage(trainerName string, c WorkoutComment) string {
+	programName := ProgramDisplayName(c.ProgramName, c.ProgramNameRu)
 	if programName == "" {
 		programName = "программа"
 	}

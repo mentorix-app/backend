@@ -33,6 +33,10 @@ On `DELETE /programs/{id}` — one transaction (program row locked) deletes the 
 
 On `POST /trainer/invites` — inline purge expired/consumed (7d grace) trainer invites.
 
+## Notification outbox
+
+Pending rows expire: program events after 48 hours, trainer replies after 7 days, as `skipped`. Finished rows (`sent`, `skipped`, `failed`) are deleted 30 days after creation. The API's notification worker does both, with no cron and no janitor. See [notifications.md](notifications.md).
+
 ## Redis
 
 `mentorix:telegram:active_trainer:{id}` — `Delete` on stale in `resolveActiveTrainerID`, and after the Telegram's account is deleted ([account-deletion.md](account-deletion.md)).

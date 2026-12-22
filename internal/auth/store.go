@@ -124,8 +124,9 @@ func (s *Store) createClientWithIdentity(ctx context.Context, id ClientIdentity)
 // LinkTelegram attaches telegramUserID to appUserID and returns the user that
 // stays. A Telegram nobody holds is attached to the app account. A Telegram
 // that already has an account absorbs the app account's Google and Apple
-// sign-in and the app account is deleted, but only when the app account is
-// empty: no trainer link and no role besides client. Otherwise
+// sign-in, notification settings and unsent notifications, and the app account
+// is deleted, but only when the app account is empty: no trainer link and no
+// role besides client. Otherwise
 // ErrTelegramLinkConflict. ErrTelegramAlreadyLinked means the app account holds
 // a different Telegram; pgx.ErrNoRows means the app account does not exist.
 //
@@ -259,6 +260,20 @@ func (s *Store) LinkTelegram(ctx context.Context, appUserID uuid.UUID, telegramU
 			return uuid.Nil, ErrTelegramLinkConflict
 		}
 		return uuid.Nil, fmt.Errorf("grant client role: %w", err)
+	}
+	// The app account's notification settings and unsent notifications would go with its
+	// row. Settings chosen in the app win.
+	if err := qtx.MoveNotificationSettings(ctx, sqlc.MoveNotificationSettingsParams{
+		ToUserID:   ownerPG,
+		FromUserID: appPG,
+	}); err != nil {
+		return uuid.Nil, fmt.Errorf("move notification settings: %w", err)
+	}
+	if err := qtx.MovePendingNotifications(ctx, sqlc.MovePendingNotificationsParams{
+		ToUserID:   ownerPG,
+		FromUserID: appPG,
+	}); err != nil {
+		return uuid.Nil, fmt.Errorf("move pending notifications: %w", err)
 	}
 	if _, err := qtx.DeleteUserByID(ctx, appPG); err != nil {
 		if isReferenceOrCheckViolation(err) {

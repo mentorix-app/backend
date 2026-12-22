@@ -25,7 +25,7 @@ func (noopPrograms) BulkSetClientProgramAssignment(context.Context, uuid.UUID, p
 func TestService_CreateInvite_notConfigured(t *testing.T) {
 	svc := trainerclient.NewService(nil, noopPrograms{}, trainerclient.InviteSettings{
 		InviteTTL: 7 * 24 * time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil)
+	}, trainerclient.NewMemoryActiveTrainerStore())
 	_, err := svc.CreateInvite(context.Background(), uuid.New())
 	if !errors.Is(err, trainerclient.ErrInviteNotConfigured) {
 		t.Fatalf("error = %v, want ErrInviteNotConfigured", err)

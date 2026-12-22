@@ -1,7 +1,7 @@
 # Telegram bot (client)
 
 **Status:** implemented (MVP, phases 1 to 5)  
-**Code:** `internal/telegrambot/`, `internal/telegramnotify/` (incoming updates and push in `cmd/api`)
+**Code:** `internal/telegrambot/` (incoming updates), `internal/notification/` and `internal/telegramnotify/` (outgoing messages)
 
 ## Purpose
 
@@ -13,7 +13,7 @@ Client interface in Telegram: accept invite, menu, view program, mark workout da
 - Accept via `/start inv_<token>` calls `trainerclient.Service.AcceptInvite` in-process; saves Telegram profile photo (`avatar_file_path`) if present. The photo is a fallback: a photo the user uploaded in the app is shown first ([user-avatar.md](user-avatar.md)).
 - `/start link` (sent by the app's "link Telegram" action) answers with a one-time code for [linking this Telegram to an app account](auth.md): the code on its own line in monospace, valid 10 minutes, to be typed into the Mentorix app, with a line not to share it. A code is issued only to a person writing in a private chat; in a group, from a bot account or without a sender the bot issues nothing and asks to write to it in private messages. If a code cannot be created (Redis down) the bot asks to try later and logs the error. Any other `/start` argument, including `inv_<token>`, behaves as before.
 - Avatar updates when the user sends a message if they've changed their photo; the check runs at most once a day per Telegram user (Redis, in-memory without Redis). If Redis fails, the check is skipped for that message.
-- **Webhook** on API (`POST /telegram/webhook`) runs in one Render Web Service, no separate worker.
+- **Webhook** on API (`POST /telegram/webhook`) runs in the one Render Web Service. The notification worker runs in that process too; there is no separate service.
 - Library: `go-telegram-bot-api/v5` (see [architecture.md](../architecture.md)).
 - Menu: reply keyboard («Программа», «Тренеры», «Помощь») plus inline buttons for trainer selection and program navigation, plus «Статистика» when `CLIENT_ANALYTICS_PAGE_URL` is set.
 - **Active trainer** stored in Redis (`active_trainer` key; see [redis-naming.md](../../.claude/rules/redis-naming.md)).
@@ -27,7 +27,7 @@ Client interface in Telegram: accept invite, menu, view program, mark workout da
 
 ## Push notifications (outgoing)
 
-Three events; best-effort (skipped if `BOT_TOKEN` is missing or client has no Telegram link). Notifications are queued and sent after the HTTP response by four background workers, so the request never waits for Telegram. A full queue (256 jobs) drops the notification with a warning; on shutdown the queue is drained for up to 10 seconds.
+Three events. Each one is written to the notification outbox in the transaction of the change that caused it, and the API's worker sends it, so the request never waits for Telegram. Nothing is sent without `BOT_TOKEN`, and a client can switch each category off. Delivery, retries, skips and retention are in [notifications.md](notifications.md).
 
 | Event | Trigger |
 | ------- | ------- |
@@ -35,7 +35,7 @@ Three events; best-effort (skipped if `BOT_TOKEN` is missing or client has no Te
 | Program updated | `POST /programs/{id}/assignments/sync`, assignment moves to `synced` |
 | Workout commented | `POST /trainer/clients/{client_user_id}/completions/{completion_id}/comments`; see [workout-comments.md](workout-comments.md) |
 
-No push for: program removal (`program_id: null`), invite acceptance (welcome shown in bot), skipped sync.
+No push for: program removal (`program_id: null`), invite acceptance (welcome shown in bot), a client that a sync skipped ([programs.md](programs.md)).
 
 ## Menu
 
@@ -76,7 +76,7 @@ Every Telegram HTTP call (Bot API, `setWebhook`, avatar file download) uses one 
 
 | Variable | Required | Purpose |
 | ---------- | ----------- | ---------- |
-| `BOT_TOKEN` | for push or webhook | Telegram Bot API; without it the bot and push are off; required when `BOT_WEBHOOK_URL` is set |
+| `BOT_TOKEN` | for push or webhook | Telegram Bot API; without it the bot is off and no push is sent (rows expire unsent); required when `BOT_WEBHOOK_URL` is set |
 | `BOT_WEBHOOK_URL` | no | `https://<host>/telegram/webhook`; without it push still works and incoming updates are not handled |
 | `BOT_WEBHOOK_SECRET` | with `BOT_WEBHOOK_URL` | Secret for Telegram header |
 | `TELEGRAM_BOT_USERNAME` | yes | Invite URL |
@@ -86,4 +86,5 @@ Every Telegram HTTP call (Bot API, `setWebhook`, avatar file download) uses one 
 ## See also
 
 - [trainer-invites.md](trainer-invites.md)
+- [notifications.md](notifications.md)
 - [environments.md](../environments.md)

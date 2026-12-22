@@ -18,7 +18,7 @@ func (s stubPhotos) ProfilePhotoFilePath(context.Context, string) (string, bool,
 }
 
 func TestService_WithAvatarSupport(t *testing.T) {
-	svc := trainerclient.NewService(nil, nil, trainerclient.InviteSettings{}, trainerclient.NewMemoryActiveTrainerStore(), nil,
+	svc := trainerclient.NewService(nil, nil, trainerclient.InviteSettings{}, trainerclient.NewMemoryActiveTrainerStore(),
 		trainerclient.WithAvatarSupport("test-jwt-secret-at-least-32-chars-long", stubPhotos{path: "photos/a.jpg", ok: true}),
 	)
 	if svc == nil {

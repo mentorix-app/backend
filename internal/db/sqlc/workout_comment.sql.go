@@ -44,12 +44,7 @@ const getCompletionForComment = `-- name: GetCompletionForComment :one
 
 SELECT
   id,
-  client_user_id,
-  week_number,
-  day_number,
-  program_name,
-  program_name_ru,
-  result_text
+  client_user_id
 FROM mentorix.client_workout_completions
 WHERE id = $1
   AND trainer_id = $2
@@ -63,30 +58,16 @@ type GetCompletionForCommentParams struct {
 }
 
 type GetCompletionForCommentRow struct {
-	ID            pgtype.UUID `json:"id"`
-	ClientUserID  pgtype.UUID `json:"client_user_id"`
-	WeekNumber    int32       `json:"week_number"`
-	DayNumber     int32       `json:"day_number"`
-	ProgramName   string      `json:"program_name"`
-	ProgramNameRu string      `json:"program_name_ru"`
-	ResultText    string      `json:"result_text"`
+	ID           pgtype.UUID `json:"id"`
+	ClientUserID pgtype.UUID `json:"client_user_id"`
 }
 
 // Trainer replies on client workout completions.
-// Scopes the completion to the trainer/client pair and returns the snapshot
-// fields needed for the Telegram notification text.
+// Scopes the completion to the trainer/client pair.
 func (q *Queries) GetCompletionForComment(ctx context.Context, arg GetCompletionForCommentParams) (GetCompletionForCommentRow, error) {
 	row := q.db.QueryRow(ctx, getCompletionForComment, arg.ID, arg.TrainerID, arg.ClientUserID)
 	var i GetCompletionForCommentRow
-	err := row.Scan(
-		&i.ID,
-		&i.ClientUserID,
-		&i.WeekNumber,
-		&i.DayNumber,
-		&i.ProgramName,
-		&i.ProgramNameRu,
-		&i.ResultText,
-	)
+	err := row.Scan(&i.ID, &i.ClientUserID)
 	return i, err
 }
 

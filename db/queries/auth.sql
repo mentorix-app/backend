@@ -154,6 +154,15 @@ FROM mentorix.auth_identities
 WHERE user_id = sqlc.arg('user_id')
   AND NOT (provider = ANY (sqlc.arg('providers')::text[]));
 
+-- name: LockUserForKeyShare :one
+-- Taken first by every transaction that writes a notification for the user. The outbox
+-- insert needs this lock for its foreign key anyway; taking it before any other row
+-- keeps the order of account deletion (user first), so the two cannot deadlock.
+SELECT id
+FROM mentorix.users
+WHERE id = $1
+FOR KEY SHARE;
+
 -- name: LockUserForUpdate :one
 -- FOR UPDATE is deliberate: FOR NO KEY UPDATE does not conflict with the key-share
 -- lock that a foreign key check takes on the user row, so a concurrent insert of a

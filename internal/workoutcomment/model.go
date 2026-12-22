@@ -23,14 +23,8 @@ type Comment struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// CompletionInfo carries the completion snapshot fields needed for the
-// Telegram notification about a new trainer comment.
+// CompletionInfo is the completion a trainer replies to.
 type CompletionInfo struct {
-	ID            uuid.UUID
-	ClientUserID  uuid.UUID
-	WeekNumber    int
-	DayNumber     int
-	ProgramName   string
-	ProgramNameRu string
-	ResultText    string
+	ID           uuid.UUID
+	ClientUserID uuid.UUID
 }

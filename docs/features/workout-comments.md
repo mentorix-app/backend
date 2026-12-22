@@ -1,7 +1,7 @@
 # Workout comments
 
 **Status:** implemented  
-**Code:** `internal/workoutcomment/`, read in `internal/analytics/`, push in `internal/telegramnotify/`
+**Code:** `internal/workoutcomment/`, read in `internal/analytics/`, notification row in `internal/notification/`, message text in `internal/telegramnotify/`
 
 ## Purpose
 
@@ -20,9 +20,10 @@ Migration: `000025_workout_completion_comments`.
 
 ## Telegram
 
-After saving, a best-effort push goes to the client with the trainer's name, program name (`program_name_ru`), week and day number, a quote of `result_text` (up to 500 characters), and the reply text. If the client has no Telegram link, the push is silently skipped.
+The reply and a `trainer_reply` notification row are saved in one transaction. The worker then sends the client a Telegram message with the trainer's name, program name (`program_name_ru`), week and day number, a quote of `result_text` (up to 500 characters), and the reply text. Nothing is sent when the client has no Telegram sign-in, has switched off `trainer_replies`, or the reply no longer exists. Delivery and retention are in [notifications.md](notifications.md).
 
 ## See also
 
 - [workout-completions.md](workout-completions.md)
+- [notifications.md](notifications.md)
 - [trainer-analytics.md](trainer-analytics.md)

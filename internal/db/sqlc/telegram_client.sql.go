@@ -30,24 +30,6 @@ func (q *Queries) GetClientUserIDByTelegram(ctx context.Context, arg GetClientUs
 	return user_id, err
 }
 
-const getProgramVersionDisplayByID = `-- name: GetProgramVersionDisplayByID :one
-SELECT name, name_ru
-FROM mentorix.program_versions
-WHERE id = $1
-`
-
-type GetProgramVersionDisplayByIDRow struct {
-	Name   string `json:"name"`
-	NameRu string `json:"name_ru"`
-}
-
-func (q *Queries) GetProgramVersionDisplayByID(ctx context.Context, id pgtype.UUID) (GetProgramVersionDisplayByIDRow, error) {
-	row := q.db.QueryRow(ctx, getProgramVersionDisplayByID, id)
-	var i GetProgramVersionDisplayByIDRow
-	err := row.Scan(&i.Name, &i.NameRu)
-	return i, err
-}
-
 const getTelegramSubjectByUserID = `-- name: GetTelegramSubjectByUserID :one
 SELECT subject
 FROM mentorix.auth_identities

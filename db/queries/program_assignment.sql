@@ -98,12 +98,16 @@ WHERE program_id = $1
   AND status = 'active';
 
 -- name: UpdateProgramAssignmentVersion :execrows
+-- Changes nothing unless the assignment is still on the program and version the caller
+-- read: a concurrent reassignment or sync wins and the caller reads the row again.
 UPDATE mentorix.program_assignments
-SET program_version_id = $2,
-    modified_at = $3,
-    modified_by = $4
-WHERE id = $1
-  AND status = 'active';
+SET program_version_id = sqlc.arg('program_version_id'),
+    modified_at = sqlc.arg('modified_at'),
+    modified_by = sqlc.arg('modified_by')
+WHERE id = sqlc.arg('id')
+  AND status = 'active'
+  AND program_id = sqlc.arg('read_program_id')
+  AND program_version_id = sqlc.arg('read_program_version_id');
 
 -- name: CountActiveProgramAssignmentsByVersionID :one
 SELECT COUNT(*)::int AS total

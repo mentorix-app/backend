@@ -22,6 +22,7 @@ import (
 	"mentorix-backend/internal/exercise"
 	"mentorix-backend/internal/health"
 	httpx "mentorix-backend/internal/http"
+	"mentorix-backend/internal/notification"
 	"mentorix-backend/internal/program"
 	"mentorix-backend/internal/subscription"
 	"mentorix-backend/internal/telegram"
@@ -44,9 +45,9 @@ type Deps struct {
 
 // Result carries what the caller needs after mounting.
 type Result struct {
-	// Notifier is non-nil when a bot token is configured; the caller closes it
-	// on shutdown.
-	Notifier *telegramnotify.Notifier
+	// Worker is non-nil whenever a database is configured. It sends nothing without a
+	// bot token. Mount does not start it: the server does, and closes it on shutdown.
+	Worker *notification.Worker
 	// TrainerClient is non-nil whenever the database-backed routes are mounted.
 	TrainerClient *trainerclient.Service
 	// LinkCodes is non-nil whenever the database-backed routes are mounted; the
@@ -113,17 +114,14 @@ func Mount(e *echo.Echo, d Deps) Result {
 	exSvc := exercise.NewService(pool)
 	exercise.NewHandlers(exSvc, pool, cfg.JWTSecret).Mount(e)
 
-	var programNotifier program.ProgramNotifier
-	var trainerNotifier trainerclient.ProgramNotifier
-	var commentNotifier workoutcomment.CommentNotifier
-	if cfg.BotToken != "" {
-		n := telegramnotify.NewNotifier(pool, telegramnotify.NewSender(cfg.BotToken), d.Logger)
-		res.Notifier = n
-		programNotifier = n
-		trainerNotifier = n
-		commentNotifier = n
+	if pool != nil {
+		var sender telegramnotify.Sender
+		if cfg.BotToken != "" {
+			sender = telegramnotify.NewSender(cfg.BotToken)
+		}
+		res.Worker = notification.NewWorker(pool, sender, d.Logger)
 	}
-	progSvc := program.NewService(pool, program.WithProgramNotifier(programNotifier))
+	progSvc := program.NewService(pool)
 
 	program.NewHandlers(progSvc, pool, cfg.JWTSecret).Mount(e)
 
@@ -134,7 +132,7 @@ func Mount(e *echo.Echo, d Deps) Result {
 	res.TrainerClient = trainerclient.NewService(pool, progSvc, trainerclient.InviteSettings{
 		TelegramBotUsername: cfg.TelegramBotUsername,
 		InviteTTL:           cfg.TrainerInviteTTL(),
-	}, activeTrainers, trainerNotifier,
+	}, activeTrainers,
 		trainerclient.WithAvatarSupport(cfg.JWTSecret, photoClient),
 	)
 	trainerclient.NewHandlers(res.TrainerClient, pool, cfg.JWTSecret).Mount(e)
@@ -142,11 +140,12 @@ func Mount(e *echo.Echo, d Deps) Result {
 	analyticsSvc := analytics.NewService(pool, cfg.JWTSecret)
 	analytics.NewHandlers(analyticsSvc, pool, cfg.JWTSecret).Mount(e)
 
-	commentSvc := workoutcomment.NewService(pool, workoutcomment.WithCommentNotifier(commentNotifier))
+	commentSvc := workoutcomment.NewService(pool)
 	workoutcomment.NewHandlers(commentSvc, pool, cfg.JWTSecret).Mount(e)
 
 	clientcompletion.NewHandlers(clientcompletion.NewService(pool), cfg.JWTSecret).Mount(e)
 	clientsticker.NewHandlers(clientsticker.NewService(pool), cfg.JWTSecret).Mount(e)
+	notification.NewHandlers(notification.NewSettingsService(pool), cfg.JWTSecret).Mount(e)
 
 	avatarSvc := avatar.NewService(pool, cfg.JWTSecret)
 	avatarhttp.NewHandlers(avatarSvc, cfg.JWTSecret, cfg.BotToken, telegram.HTTPClient).Mount(e)

@@ -378,6 +378,22 @@ func (q *Queries) LockTrainerInvitesByUserID(ctx context.Context, userID pgtype.
 	return items, nil
 }
 
+const lockUserForKeyShare = `-- name: LockUserForKeyShare :one
+SELECT id
+FROM mentorix.users
+WHERE id = $1
+FOR KEY SHARE
+`
+
+// Taken first by every transaction that writes a notification for the user. The outbox
+// insert needs this lock for its foreign key anyway; taking it before any other row
+// keeps the order of account deletion (user first), so the two cannot deadlock.
+func (q *Queries) LockUserForKeyShare(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockUserForKeyShare, id)
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockUserForUpdate = `-- name: LockUserForUpdate :one
 SELECT id
 FROM mentorix.users

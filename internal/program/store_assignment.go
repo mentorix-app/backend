@@ -8,9 +8,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"mentorix-backend/internal/db/pgconv"
 	"mentorix-backend/internal/db/sqlc"
+	"mentorix-backend/internal/notification"
 	"mentorix-backend/internal/subscription"
 )
 
@@ -63,11 +65,19 @@ func (s *Store) SetClientProgramAssignment(ctx context.Context, trainerUserID, t
 	clientPG := pgconv.ToPGUUID(clientUserID)
 	trainerUserPG := pgconv.ToPGUUID(trainerUserID)
 
+	// The client's user row comes before every other lock, as in account deletion.
+	if _, err := qtx.LockUserForKeyShare(ctx, clientPG); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrClientNotFound
+		}
+		return nil, fmt.Errorf("lock client user: %w", err)
+	}
+
 	// Serialize assignment changes of one trainer, so two first assigns of the
 	// same client cannot both see "no assignment" and collide on the unique
 	// row. A concurrent repeat now reads the committed row and gets
 	// ErrAlreadyAssigned, as a sequential repeat does. Lock order across the
-	// package: trainer, then program, then assignment rows.
+	// package: client user, trainer, program, then assignment rows.
 	if err := subscription.LockTrainer(ctx, qtx, trainerID); err != nil {
 		return nil, err
 	}
@@ -191,6 +201,15 @@ func (s *Store) SetClientProgramAssignment(ctx context.Context, trainerUserID, t
 		}); err != nil {
 			return nil, fmt.Errorf("delete block clients for client: %w", err)
 		}
+	}
+
+	if err := notification.EnqueueProgramAssigned(ctx, qtx, clientUserID, notification.ProgramAssigned{
+		TrainerID:         trainerID,
+		AssignmentID:      pgconv.FromPGUUID(row.ID),
+		ProgramVersionID:  pgconv.FromPGUUID(row.ProgramVersionID),
+		CompletionCycleID: pgconv.FromPGUUID(row.CompletionCycleID),
+	}); err != nil {
+		return nil, err
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -332,7 +351,6 @@ func (s *Store) SyncProgramAssignments(ctx context.Context, userID, programID uu
 	}
 
 	now := time.Now().UTC()
-	latestVersionID := pgconv.FromPGUUID(latest.ID)
 	result := AssignmentSyncResult{
 		Synced:  make([]Assignment, 0),
 		Skipped: make([]AssignmentSyncSkipped, 0),
@@ -340,55 +358,47 @@ func (s *Store) SyncProgramAssignments(ctx context.Context, userID, programID uu
 
 	syncOne := func(row sqlc.MentorixProgramAssignment) error {
 		assignmentID := pgconv.FromPGUUID(row.ID)
-		if pgconv.FromPGUUID(row.ProgramID) != programID {
+		skip := func(reason string) error {
 			result.Skipped = append(result.Skipped, AssignmentSyncSkipped{
 				AssignmentID: assignmentID,
-				Reason:       "wrong_program",
+				Reason:       reason,
 			})
 			return nil
 		}
-		if row.Status != string(AssignmentStatusActive) {
-			result.Skipped = append(result.Skipped, AssignmentSyncSkipped{
-				AssignmentID: assignmentID,
-				Reason:       "not_active",
-			})
-			return nil
+		// Each pass decides on the row as read and updates only if it is still like that.
+		for range syncReadAttempts {
+			reason, err := s.syncSkipReason(ctx, row, programID, latest)
+			if err != nil {
+				return err
+			}
+			if reason != "" {
+				return skip(reason)
+			}
+			updated, err := s.syncAssignmentVersion(ctx, userID, row, latest.ID, now)
+			if err != nil {
+				return err
+			}
+			if updated {
+				updatedRow, err := s.q.GetProgramAssignmentByID(ctx, row.ID)
+				if err != nil {
+					return fmt.Errorf("get updated assignment: %w", err)
+				}
+				a, err := s.assignmentFromDBWithVersion(ctx, updatedRow, latest)
+				if err != nil {
+					return err
+				}
+				result.Synced = append(result.Synced, *a)
+				return nil
+			}
+			row, err = s.q.GetProgramAssignmentByID(ctx, row.ID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return skip("not_found")
+			}
+			if err != nil {
+				return fmt.Errorf("get assignment: %w", err)
+			}
 		}
-		if pgconv.FromPGUUID(row.ProgramVersionID) == latestVersionID {
-			result.Skipped = append(result.Skipped, AssignmentSyncSkipped{
-				AssignmentID: assignmentID,
-				Reason:       "already_on_latest",
-			})
-			return nil
-		}
-
-		updated, err := s.q.UpdateProgramAssignmentVersion(ctx, sqlc.UpdateProgramAssignmentVersionParams{
-			ID:               row.ID,
-			ProgramVersionID: latest.ID,
-			ModifiedAt:       now,
-			ModifiedBy:       pgconv.ToPGUUID(userID),
-		})
-		if err != nil {
-			return fmt.Errorf("update assignment version: %w", err)
-		}
-		if updated == 0 {
-			result.Skipped = append(result.Skipped, AssignmentSyncSkipped{
-				AssignmentID: assignmentID,
-				Reason:       "not_active",
-			})
-			return nil
-		}
-
-		updatedRow, err := s.q.GetProgramAssignmentByID(ctx, row.ID)
-		if err != nil {
-			return fmt.Errorf("get updated assignment: %w", err)
-		}
-		a, err := s.assignmentFromDBWithVersion(ctx, updatedRow, latest)
-		if err != nil {
-			return err
-		}
-		result.Synced = append(result.Synced, *a)
-		return nil
+		return fmt.Errorf("assignment %s kept changing during the sync", assignmentID)
 	}
 
 	if req.AllActive != nil && *req.AllActive {
@@ -424,4 +434,78 @@ func (s *Store) SyncProgramAssignments(ctx context.Context, userID, programID uu
 		s.cleanupUnusedVersionsBestEffort(ctx, programID)
 	}
 	return result, nil
+}
+
+// syncReadAttempts bounds how often a sync reads an assignment that keeps changing.
+const syncReadAttempts = 3
+
+// syncSkipReason tells why the assignment as read must not move to latest, or "" when it
+// should.
+func (s *Store) syncSkipReason(ctx context.Context, row sqlc.MentorixProgramAssignment, programID uuid.UUID, latest sqlc.MentorixProgramVersion) (string, error) {
+	switch {
+	case pgconv.FromPGUUID(row.ProgramID) != programID:
+		return "wrong_program", nil
+	case row.Status != string(AssignmentStatusActive):
+		return "not_active", nil
+	case row.ProgramVersionID == latest.ID:
+		return "already_on_latest", nil
+	}
+	current, err := s.q.GetProgramVersionByID(ctx, row.ProgramVersionID)
+	switch {
+	// The version is gone, so the row has left it: the update matches nothing.
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("get program version: %w", err)
+	// latest was read before another publish: the client is already past it.
+	case current.VersionNumber > latest.VersionNumber:
+		return "already_on_latest", nil
+	default:
+		return "", nil
+	}
+}
+
+// syncAssignmentVersion moves one assignment to versionID and records the notification in
+// the same transaction. It reports false when the assignment or its client changed since
+// row was read.
+func (s *Store) syncAssignmentVersion(ctx context.Context, userID uuid.UUID, row sqlc.MentorixProgramAssignment, versionID pgtype.UUID, now time.Time) (bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	qtx := s.q.WithTx(tx)
+
+	// The client's user row comes before the assignment row, as in account deletion.
+	if _, err := qtx.LockUserForKeyShare(ctx, row.ClientUserID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, fmt.Errorf("lock client user: %w", err)
+	}
+	updated, err := qtx.UpdateProgramAssignmentVersion(ctx, sqlc.UpdateProgramAssignmentVersionParams{
+		ID:                   row.ID,
+		ReadProgramID:        row.ProgramID,
+		ReadProgramVersionID: row.ProgramVersionID,
+		ProgramVersionID:     versionID,
+		ModifiedAt:           now,
+		ModifiedBy:           pgconv.ToPGUUID(userID),
+	})
+	if err != nil {
+		return false, fmt.Errorf("update assignment version: %w", err)
+	}
+	if updated == 0 {
+		return false, nil
+	}
+	if err := notification.EnqueueProgramSynced(ctx, qtx, pgconv.FromPGUUID(row.ClientUserID), notification.ProgramSynced{
+		TrainerID:        pgconv.FromPGUUID(row.TrainerID),
+		AssignmentID:     pgconv.FromPGUUID(row.ID),
+		ProgramVersionID: pgconv.FromPGUUID(versionID),
+	}); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("commit: %w", err)
+	}
+	return true, nil
 }

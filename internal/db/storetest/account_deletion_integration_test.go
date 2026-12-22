@@ -82,7 +82,7 @@ type clientData struct {
 
 // seedClientData gives client a link to the trainer of base, an assignment, two
 // workout completions with a trainer comment on the first, a block visibility rule,
-// a day sticker, a profile photo, a refresh session, a link code and a consumed invite. tag must differ between calls.
+// a day sticker, a profile photo, two queued notifications, notification settings, a refresh session, a link code and a consumed invite. tag must differ between calls.
 func seedClientData(t *testing.T, pool *pgxpool.Pool, base deletionBase, client uuid.UUID, tag string) clientData {
 	t.Helper()
 	ctx := context.Background()
@@ -151,6 +151,15 @@ FROM mentorix.client_day_stickers WHERE user_id = $1::uuid`, client)
 INSERT INTO mentorix.user_avatars (user_id, content_type, image, width, height, etag)
 VALUES ($1, 'image/jpeg', '\xffd8'::bytea, 512, 512, $2)
 ON CONFLICT (user_id) DO NOTHING`, client, "etag-"+tag)
+
+	// The assignment above already queued one notification; this is the reply's, and the
+	// user's notification settings, one row however many trainers.
+	exec("reply notification", `
+INSERT INTO mentorix.notification_outbox (user_id, event_type, payload)
+VALUES ($1, 'trainer_reply', jsonb_build_object('comment_id', $2::uuid))`, client, commentID)
+	exec("notification settings", `
+INSERT INTO mentorix.user_notification_settings (user_id, program_updates)
+VALUES ($1, false) ON CONFLICT (user_id) DO NOTHING`, client)
 
 	return clientData{commentID: commentID, inviteToken: token}
 }
@@ -292,6 +301,7 @@ func TestAccountDeletion_removesTheClientAndLeavesEverythingElse(t *testing.T) {
 		"trainer_clients.client_user_id", "program_block_clients.client_user_id", "program_assignments.client_user_id",
 		"client_workout_completions.client_user_id", "trainer_invites.consumed_by",
 		"client_day_stickers.user_id", "user_avatars.user_id",
+		"notification_outbox.user_id", "user_notification_settings.user_id",
 	} {
 		if before[key] == 0 {
 			t.Fatalf("the fixture holds no %s row for the client, so the test would prove nothing: %v", key, before)
@@ -340,6 +350,8 @@ func TestAccountDeletion_removesTheClientAndLeavesEverythingElse(t *testing.T) {
 		"program_block_clients":              -2,
 		"client_day_stickers":                -2,
 		"user_avatars":                       -1, // one photo per user, however many trainers
+		"notification_outbox":                -4, // the assignment and the reply, per trainer
+		"user_notification_settings":         -1,
 		"trainer_invites":                    -2,
 	})
 	if got := rowsFingerprint(t, pool, "client_workout_completions", "client_user_id", neighbour); got != completionsBefore {

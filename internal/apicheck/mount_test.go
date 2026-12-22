@@ -27,6 +27,8 @@ func TestMountRoutes_unknownPathsAnswer404(t *testing.T) {
 		{"protected sticker list without token", http.MethodGet, "/client/stickers?from=2026-12-01&to=2026-12-31", http.StatusUnauthorized},
 		{"protected sticker put without token", http.MethodPut, "/client/stickers/2026-12-09", http.StatusUnauthorized},
 		{"protected sticker delete without token", http.MethodDelete, "/client/stickers/2026-12-09", http.StatusUnauthorized},
+		{"protected notification settings without token", http.MethodGet, "/client/notification-settings", http.StatusUnauthorized},
+		{"protected notification settings put without token", http.MethodPut, "/client/notification-settings", http.StatusUnauthorized},
 		{"protected avatar put without token", http.MethodPut, "/client/avatar", http.StatusUnauthorized},
 		{"protected avatar delete without token", http.MethodDelete, "/client/avatar", http.StatusUnauthorized},
 		{"protected sharing without token", http.MethodPatch, "/client/trainers/11111111-1111-1111-1111-111111111111/sharing", http.StatusUnauthorized},

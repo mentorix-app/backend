@@ -449,7 +449,7 @@ func TestClientTrainers_avatarURLIsTheTrainersSignedPhoto(t *testing.T) {
 	svc := trainerclient.NewService(pool, program.NewService(pool), trainerclient.InviteSettings{
 		TelegramBotUsername: "mentorix_bot",
 		InviteTTL:           time.Hour,
-	}, trainerclient.NewMemoryActiveTrainerStore(), nil,
+	}, trainerclient.NewMemoryActiveTrainerStore(),
 		trainerclient.WithAvatarSupport(clientTrainersSecret, nil))
 	withPhoto := newTrainer(t, pool, "ct-av-photo@test.com", "With Photo")
 	noPhoto := newTrainer(t, pool, "ct-av-none@test.com", "No Photo")

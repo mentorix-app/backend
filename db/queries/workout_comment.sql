@@ -1,16 +1,10 @@
 -- Trainer replies on client workout completions.
 
 -- name: GetCompletionForComment :one
--- Scopes the completion to the trainer/client pair and returns the snapshot
--- fields needed for the Telegram notification text.
+-- Scopes the completion to the trainer/client pair.
 SELECT
   id,
-  client_user_id,
-  week_number,
-  day_number,
-  program_name,
-  program_name_ru,
-  result_text
+  client_user_id
 FROM mentorix.client_workout_completions
 WHERE id = $1
   AND trainer_id = $2
