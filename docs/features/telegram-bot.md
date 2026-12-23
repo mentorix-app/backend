@@ -60,6 +60,8 @@ Stage URL: `https://mentorix-api-stage.onrender.com/telegram/webhook` (see [`ren
 
 The API starts without contacting Telegram: the bot clients are built without a `getMe` call and the webhook route is mounted immediately. `setWebhook` runs in a background goroutine that retries every 30 seconds until it succeeds or the process stops, logging each failed attempt as a warning. A slow or unreachable Telegram never blocks or stops the API.
 
+A Bot API request URL contains the bot token. The shared client (`telegram.NewBotAPI`) removes the URL from the errors of its calls, so they are safe to log. Code that calls Telegram with its own HTTP request (`setWebhook`, file download) must pass the error through `telegram.StripURL`.
+
 Every Telegram HTTP call (Bot API, `setWebhook`, avatar file download) uses one shared client with a 10 second timeout. `setWebhook` keeps pending updates (`drop_pending_updates: false`), so messages sent while the API restarts are delivered afterwards.
 
 ## Phases
