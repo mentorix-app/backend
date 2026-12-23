@@ -23,7 +23,7 @@ func TestNewBotAPI_makesNoNetworkCall(t *testing.T) {
 	if api.Token != "123:abc" {
 		t.Fatalf("token = %q", api.Token)
 	}
-	if api.Client != HTTPClient {
+	if api.Client != (urlFreeClient{HTTPClient}) {
 		t.Fatal("bot must use the shared client with a timeout")
 	}
 	if hits.Load() != 0 {
