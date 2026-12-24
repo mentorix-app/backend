@@ -120,6 +120,8 @@ type DayBlock struct {
 	TimeCapSec    *int          `json:"time_cap_sec"`
 	WorkSec       *int          `json:"work_sec"`
 	RestSec       *int          `json:"rest_sec"`
+	// Leaderboard is filled in the working tree only; frozen versions leave it nil.
+	Leaderboard *BlockLeaderboard `json:"leaderboard"`
 }
 
 type Week struct {

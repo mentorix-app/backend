@@ -194,6 +194,10 @@ func (s *Store) loadDetail(ctx context.Context, q *sqlc.Queries, id uuid.UUID) (
 	}
 	applyBlockClients(&d, rules)
 
+	if err := applyBlockLeaderboards(ctx, q, &d); err != nil {
+		return Detail{}, err
+	}
+
 	return d, nil
 }
 

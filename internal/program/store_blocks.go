@@ -220,6 +220,9 @@ func (s *Store) MergeDayBlocks(ctx context.Context, userID, programID, weekID, d
 			return Detail{}, fmt.Errorf("%w: a note block cannot be merged", ErrValidation)
 		}
 	}
+	if err := ensureNoLeaderboard(ctx, qtx, programID, blockIDs...); err != nil {
+		return Detail{}, err
+	}
 	if err := s.ensureMergeableClientSets(ctx, qtx, programID, blocks); err != nil {
 		return Detail{}, err
 	}
@@ -335,6 +338,9 @@ func (s *Store) UngroupDayBlock(ctx context.Context, userID, programID, weekID, 
 	// READ COMMITTED.
 	if err := qtx.LockProgramForUpdate(ctx, pgconv.ToPGUUID(programID)); err != nil {
 		return Detail{}, fmt.Errorf("lock program: %w", err)
+	}
+	if err := ensureNoLeaderboard(ctx, qtx, programID, blockID); err != nil {
+		return Detail{}, err
 	}
 
 	dayPG := pgconv.ToPGUUID(dayID)

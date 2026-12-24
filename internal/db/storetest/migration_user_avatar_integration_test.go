@@ -104,7 +104,7 @@ func TestMigration39_downDropsAndUpRestores(t *testing.T) {
 	pool, connStr := NewPoolWithURL(t)
 	ctx := context.Background()
 
-	stepMigration(t, connStr, -3)
+	stepMigration(t, connStr, -4)
 	var tables, columns int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.tables WHERE table_schema = 'mentorix' AND table_name = 'user_avatars'`).Scan(&tables); err != nil {
 		t.Fatal(err)
@@ -115,7 +115,7 @@ func TestMigration39_downDropsAndUpRestores(t *testing.T) {
 	if tables != 0 || columns != 0 {
 		t.Fatalf("after down: tables = %d, columns = %d, want 0 and 0", tables, columns)
 	}
-	stepMigration(t, connStr, 3)
+	stepMigration(t, connStr, 4)
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.tables WHERE table_schema = 'mentorix' AND table_name = 'user_avatars'`).Scan(&tables); err != nil || tables != 1 {
 		t.Fatalf("after up: tables = %d, %v, want 1", tables, err)
 	}

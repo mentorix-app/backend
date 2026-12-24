@@ -2,10 +2,12 @@ package trainerclient
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 
+	"mentorix-backend/internal/leaderboard"
 	"mentorix-backend/internal/program"
 	"mentorix-backend/internal/workoutcompletion"
 )
@@ -31,8 +33,33 @@ type ClientTrainerProgramSummary struct {
 	NextDay *ClientTrainerNextDay `json:"next_day"`
 	// LastCompletedAt is the latest mark of the current cycle, null when there is none.
 	LastCompletedAt *time.Time `json:"last_completed_at"`
-	// HasLeaderboardNext is false until the leaderboard exists.
+	// HasLeaderboardNext is true when a block of the next day has a leaderboard that is on.
 	HasLeaderboardNext bool `json:"has_leaderboard_next"`
+}
+
+// leaderboardReader is what the client views read of the Arena.
+type leaderboardReader interface {
+	ClientBlocks(ctx context.Context, clientUserID, trainerID uuid.UUID) (map[uuid.UUID]leaderboard.BlockRef, error)
+	LeaderboardDays(ctx context.Context, clientUserID uuid.UUID) (map[leaderboard.TrainerDay]bool, error)
+}
+
+// markLeaderboardNext sets HasLeaderboardNext with one read for all trainers, and none
+// when no trainer has a next day.
+func (s *Service) markLeaderboardNext(ctx context.Context, clientUserID uuid.UUID, trainers []ClientTrainer) error {
+	hasNext := func(t ClientTrainer) bool { return t.ProgramSummary != nil && t.ProgramSummary.NextDay != nil }
+	if s.boards == nil || !slices.ContainsFunc(trainers, hasNext) {
+		return nil
+	}
+	days, err := s.boards.LeaderboardDays(ctx, clientUserID)
+	if err != nil {
+		return err
+	}
+	for _, t := range trainers {
+		if hasNext(t) {
+			t.ProgramSummary.HasLeaderboardNext = days[leaderboard.TrainerDay{TrainerID: t.TrainerID, DayKey: t.ProgramSummary.NextDay.DayKey}]
+		}
+	}
+	return nil
 }
 
 // newClientTrainerProgramSummary summarizes the version the client sees. d must be

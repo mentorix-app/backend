@@ -141,6 +141,50 @@ type MentorixProgramBlockClient struct {
 	CreatedBy    pgtype.UUID `json:"created_by"`
 }
 
+type MentorixProgramBlockLeaderboard struct {
+	ID         pgtype.UUID        `json:"id"`
+	ProgramID  pgtype.UUID        `json:"program_id"`
+	BlockKey   pgtype.UUID        `json:"block_key"`
+	Title      string             `json:"title"`
+	ScoreType  string             `json:"score_type"`
+	DisabledAt pgtype.Timestamptz `json:"disabled_at"`
+	CreatedAt  time.Time          `json:"created_at"`
+	CreatedBy  pgtype.UUID        `json:"created_by"`
+	ModifiedAt time.Time          `json:"modified_at"`
+	ModifiedBy pgtype.UUID        `json:"modified_by"`
+}
+
+type MentorixProgramBlockLeaderboardParticipant struct {
+	ProgramBlockLeaderboardID    pgtype.UUID `json:"program_block_leaderboard_id"`
+	ClientUserID                 pgtype.UUID `json:"client_user_id"`
+	TrainerID                    pgtype.UUID `json:"trainer_id"`
+	ProgramID                    pgtype.UUID `json:"program_id"`
+	ProgramVersionID             pgtype.UUID `json:"program_version_id"`
+	ProgramVersionWeekDayBlockID pgtype.UUID `json:"program_version_week_day_block_id"`
+	BlockSortOrder               int32       `json:"block_sort_order"`
+	WeekNumber                   int32       `json:"week_number"`
+	DayNumber                    int32       `json:"day_number"`
+	DayKey                       pgtype.UUID `json:"day_key"`
+}
+
+type MentorixProgramBlockLeaderboardResult struct {
+	ID                        pgtype.UUID    `json:"id"`
+	ProgramBlockLeaderboardID pgtype.UUID    `json:"program_block_leaderboard_id"`
+	ClientUserID              pgtype.UUID    `json:"client_user_id"`
+	ProgramVersionID          pgtype.UUID    `json:"program_version_id"`
+	TimeSec                   *int32         `json:"time_sec"`
+	IsCapped                  bool           `json:"is_capped"`
+	Rounds                    *int32         `json:"rounds"`
+	Reps                      *int32         `json:"reps"`
+	LoadKg                    pgtype.Numeric `json:"load_kg"`
+	DistanceM                 *int32         `json:"distance_m"`
+	Calories                  *int32         `json:"calories"`
+	RankValue                 pgtype.Numeric `json:"rank_value"`
+	Note                      string         `json:"note"`
+	CreatedAt                 time.Time      `json:"created_at"`
+	ModifiedAt                time.Time      `json:"modified_at"`
+}
+
 type MentorixProgramVersion struct {
 	ID                 pgtype.UUID `json:"id"`
 	ProgramID          pgtype.UUID `json:"program_id"`

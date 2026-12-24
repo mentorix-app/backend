@@ -29,6 +29,10 @@ On `DELETE /programs/{id}` — one transaction (program row locked) deletes the 
 - `PurgeOrphanProgramBlockClientsForProgram` (scoped) called from `CleanupProgramVersions` and from best-effort pass after `assign`/`reassign`/`clear`/`sync` — when a `block_key` might lose its last version.
 - `PurgeOrphanProgramBlockClients` (global) — same without `program_id`, called from `cleanup.Run`. Data model and rules — [program-block-visibility.md](program-block-visibility.md).
 
+## Leaderboards
+
+An orphaned leaderboard (its `block_key` is in no working copy and no saved version) is deleted when it has no results, and switched off when it has some. The version cleanup runs this for one program, and `cleanup.Run` for all. Rules: [leaderboards.md](leaderboards.md#orphans-and-cleanup).
+
 ## Invites
 
 On `POST /trainer/invites` — inline purge expired/consumed (7d grace) trainer invites.
@@ -43,7 +47,7 @@ Pending rows expire: program events after 48 hours, trainer replies after 7 days
 
 ## Janitor
 
-`go run ./cmd/janitor`: purge stale `trainer_invites`, `auth_refresh_sessions` (30d), orphan `program_block_clients` (global, unscoped).
+`go run ./cmd/janitor`: purge stale `trainer_invites`, `auth_refresh_sessions` (30d), orphan `program_block_clients` (global, unscoped), orphan leaderboards (deleted without results, switched off with them).
 
 Requires `DATABASE_URL` and a valid `JWT_SECRET` (at least 32 bytes), because it loads the full API config. Not scheduled (no cron in `render.yaml`, none in `.github/workflows/`) — safety net, not primary mechanism; block visibility rules are cleaned first by best-effort pass above.
 

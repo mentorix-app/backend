@@ -67,6 +67,8 @@ func (h *Handlers) Mount(e *echo.Echo) {
 	g.POST("/:id/weeks/:week_id/blocks/:block_id/exercises/:item_id/duplicate", h.DuplicateBlockExercise)
 	g.POST("/:id/weeks/:week_id/blocks/:block_id/exercises/:item_id/move", h.MoveExerciseToBlock)
 	g.PUT("/:id/weeks/:week_id/blocks/:block_id/clients", h.SetBlockClients)
+	g.PUT("/:id/weeks/:week_id/blocks/:block_id/leaderboard", h.SetBlockLeaderboard)
+	g.DELETE("/:id/weeks/:week_id/blocks/:block_id/leaderboard", h.DisableBlockLeaderboard)
 }
 
 type PatchRequest struct {
@@ -742,6 +744,10 @@ func mapProgramError(err error) *echo.HTTPError {
 		return subscription.QuotaHTTPError(qe)
 	}
 	switch {
+	case errors.Is(err, ErrLeaderboardHasResults):
+		return httpx.NewError(http.StatusConflict, httpx.CodeLeaderboardHasResults, err.Error())
+	case errors.Is(err, ErrBlockHasLeaderboard):
+		return httpx.NewError(http.StatusConflict, httpx.CodeBlockHasLeaderboard, err.Error())
 	case errors.Is(err, ErrNotFound):
 		return echo.NewHTTPError(http.StatusNotFound, httpx.MsgProgramNotFound)
 	case errors.Is(err, ErrReadOnly):

@@ -3,13 +3,13 @@ package trainerclient
 import (
 	"context"
 	"errors"
-	"net/url"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"mentorix-backend/internal/exercise"
+	"mentorix-backend/internal/leaderboard"
 	"mentorix-backend/internal/program"
 	"mentorix-backend/internal/workoutcompletion"
 )
@@ -84,6 +84,8 @@ type ClientProgramBlock struct {
 	TimeCapSec    *int                    `json:"time_cap_sec"`
 	WorkSec       *int                    `json:"work_sec"`
 	RestSec       *int                    `json:"rest_sec"`
+	// Leaderboard is the leaderboard of the block that is on, null otherwise.
+	Leaderboard *leaderboard.BlockRef `json:"leaderboard"`
 }
 
 // ClientProgramExercise is program.DayExercise plus the catalog media of the exercise.
@@ -180,8 +182,32 @@ func (s *Service) GetClientProgram(ctx context.Context, clientUserID, trainerID 
 		AssignedAt:        assignment.AssignedAt,
 	}
 	clientProgram := newClientProgram(detail, clientUserID)
+	if err := s.addLeaderboards(ctx, clientUserID, trainerID, &clientProgram); err != nil {
+		return ClientProgramResponse{}, err
+	}
 	resp.Program = &clientProgram
 	return resp, nil
+}
+
+// addLeaderboards names the leaderboard of each block that has one for this client.
+func (s *Service) addLeaderboards(ctx context.Context, clientUserID, trainerID uuid.UUID, p *ClientProgram) error {
+	if s.boards == nil {
+		return nil
+	}
+	boards, err := s.boards.ClientBlocks(ctx, clientUserID, trainerID)
+	if err != nil {
+		return err
+	}
+	for _, week := range p.Weeks {
+		for _, day := range week.Days {
+			for i := range day.Blocks {
+				if board, ok := boards[day.Blocks[i].BlockKey]; ok {
+					day.Blocks[i].Leaderboard = &board
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // completedDays turns the marks of a cycle into the app's list: times in UTC, ordered by
@@ -290,23 +316,8 @@ func newClientProgram(d program.Detail, clientUserID uuid.UUID) ClientProgram {
 	}
 }
 
-// maxMediaURLLen bounds the media URLs the app receives.
-const maxMediaURLLen = 2048
-
-// safeMediaURL returns the trimmed URL when it is an https URL with a host, no
-// user info and at most maxMediaURLLen bytes, and "" otherwise. The catalog does not
-// validate these fields at write time, and every linked client receives them.
-func safeMediaURL(raw string) string {
-	v := strings.TrimSpace(raw)
-	if v == "" || len(v) > maxMediaURLLen {
-		return ""
-	}
-	u, err := url.Parse(v)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-		return ""
-	}
-	return v
-}
+// safeMediaURL is the filter of catalog media links the app receives.
+func safeMediaURL(raw string) string { return exercise.SafeMediaURL(raw) }
 
 // newClientWeeks maps the shared program tree into the app's types.
 func newClientWeeks(weeks []program.Week) []ClientProgramWeek {

@@ -13,14 +13,16 @@ import (
 
 	"mentorix-backend/internal/db/pgconv"
 	"mentorix-backend/internal/db/sqlc"
+	"mentorix-backend/internal/leaderboard"
 )
 
 type Store struct {
-	q *sqlc.Queries
+	q      *sqlc.Queries
+	boards *leaderboard.Store
 }
 
 func NewStore(pool *pgxpool.Pool) *Store {
-	return &Store{q: sqlc.New(pool)}
+	return &Store{q: sqlc.New(pool), boards: leaderboard.NewStore(pool)}
 }
 
 // row is the shared shape of the list and the single-row query.
@@ -84,7 +86,29 @@ func (s *Store) List(ctx context.Context, userID uuid.UUID, from, to time.Time) 
 			commentText: r.TrainerCommentText, commentCreatedAt: r.TrainerCommentCreatedAt, isCurrentCycle: r.IsCurrentCycle,
 		}.item())
 	}
+	if err := s.addLeaderboardResults(ctx, userID, items); err != nil {
+		return nil, err
+	}
 	return items, nil
+}
+
+// addLeaderboardResults fills the Arena results of the items, with the same number of
+// queries whatever their number.
+func (s *Store) addLeaderboardResults(ctx context.Context, userID uuid.UUID, items []Item) error {
+	days := make([]leaderboard.TrainerDay, 0, len(items))
+	for _, it := range items {
+		days = append(days, leaderboard.TrainerDay{TrainerID: it.TrainerID, DayKey: it.DayKey})
+	}
+	results, err := s.boards.DayResults(ctx, userID, days)
+	if err != nil {
+		return fmt.Errorf("leaderboard results: %w", err)
+	}
+	for i, day := range days {
+		if found := results[day]; found != nil {
+			items[i].LeaderboardResults = found
+		}
+	}
+	return nil
 }
 
 func (s *Store) Get(ctx context.Context, userID, completionID uuid.UUID) (Item, error) {
@@ -98,10 +122,14 @@ func (s *Store) Get(ctx context.Context, userID, completionID uuid.UUID) (Item, 
 	if err != nil {
 		return Item{}, fmt.Errorf("get client completion: %w", err)
 	}
-	return row{
+	items := []Item{row{
 		id: r.ID, completedAt: r.CompletedAt, trainerID: r.TrainerID, trainerDisplayName: r.TrainerDisplayName,
 		programID: r.ProgramID, programName: r.ProgramName, programNameRu: r.ProgramNameRu,
 		weekNumber: r.WeekNumber, dayNumber: r.DayNumber, dayKey: r.DayKey, resultText: r.ResultText,
 		commentText: r.TrainerCommentText, commentCreatedAt: r.TrainerCommentCreatedAt, isCurrentCycle: r.IsCurrentCycle,
-	}.item(), nil
+	}.item()}
+	if err := s.addLeaderboardResults(ctx, userID, items); err != nil {
+		return Item{}, err
+	}
+	return items[0], nil
 }

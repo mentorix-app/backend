@@ -2917,6 +2917,12 @@ paths:
           description: Forbidden (not owner and not admin)
         "404":
           description: Program, week, or day not found
+        "409":
+          description: A block has a leaderboard that is on; switch it off first (code `block_has_leaderboard`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /programs/{id}/weeks/{week_id}/blocks/{block_id}:
     parameters:
@@ -3001,6 +3007,12 @@ paths:
           description: Forbidden (not owner and not admin)
         "404":
           description: Program, week, or block not found
+        "409":
+          description: A block has a leaderboard that is on; switch it off first (code `block_has_leaderboard`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /programs/{id}/weeks/{week_id}/blocks/{block_id}/exercises:
     parameters:
@@ -3153,6 +3165,68 @@ paths:
         "404":
           description: Program, week, or block not found
 
+  /programs/{id}/weeks/{week_id}/blocks/{block_id}/leaderboard:
+    parameters:
+      - $ref: "#/components/parameters/ProgramId"
+      - $ref: "#/components/parameters/ProgramWeekId"
+      - $ref: "#/components/parameters/ProgramDayBlockId"
+    put:
+      tags: [programs]
+      summary: Switch the leaderboard of a block on, or update it
+      description: >
+        Works at once, without publishing, on any block but a `note`. The
+        `score_type` cannot change once there is a result, also while the
+        leaderboard is off.
+      operationId: setProgramBlockLeaderboard
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProgramBlockLeaderboardSet"
+      responses:
+        "200":
+          description: Updated program
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProgramDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden (not the program owner, or the program is archived and read-only; no admin override)
+        "404":
+          description: Program, week, or block not found
+        "409":
+          description: The score type cannot change, the leaderboard has results (code `leaderboard_has_results`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [programs]
+      summary: Switch the leaderboard of a block off
+      description: >
+        The results are kept. A block without a leaderboard is left as it is.
+        Unlike other edits it also works on an archived program and over the plan
+        limit.
+      operationId: disableProgramBlockLeaderboard
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Switched off
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Forbidden (not the program owner; no admin override)
+        "404":
+          description: Program, week, or block not found
+
   /programs/{id}/weeks/{week_id}/blocks/{block_id}/exercises/{item_id}/extract:
     parameters:
       - $ref: "#/components/parameters/ProgramId"
@@ -3255,6 +3329,230 @@ paths:
           description: Forbidden (not owner and not admin)
         "404":
           description: Program, week, or exercise item not found
+
+  /client/leaderboards:
+    get:
+      tags: [client]
+      summary: The leaderboards the caller takes part in
+      description: >
+        Of all trainers: those switched on whose block is in the caller's assigned version and
+        visible to the caller. Sorted by the latest result; those without one come last.
+      operationId: clientListLeaderboards
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: program_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Latest result first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientLeaderboardList"
+        "400":
+          description: Invalid id (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /client/leaderboards/{leaderboard_id}:
+    parameters:
+      - name: leaderboard_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [client]
+      summary: One ranking, locked until the caller has a result
+      operationId: clientGetLeaderboard
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The ranking
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientLeaderboard"
+        "400":
+          description: Invalid id (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No such leaderboard, it is switched off, or the caller takes no part in it (code `leaderboard_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /client/leaderboards/{leaderboard_id}/result:
+    parameters:
+      - name: leaderboard_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags: [client]
+      summary: Enter or change the caller's result
+      description: >
+        The same result sent again changes nothing.
+      operationId: clientPutLeaderboardResult
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientLeaderboardResultRequest"
+      responses:
+        "200":
+          description: The ranking after the write
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientLeaderboardResultResponse"
+        "400":
+          description: Invalid body or note (code `bad_request`), or a score that does not fit the leaderboard (code `invalid_score`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No such leaderboard, it is switched off, or the caller takes no part in it (code `leaderboard_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The caller is on another version of the program (code `program_changed`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: Body over 16 KB
+    delete:
+      tags: [client]
+      summary: Delete the caller's result
+      description: >
+        Always allowed, also after a switch-off, after leaving the program or when
+        the block is hidden from the caller. The answer is the same for any
+        leaderboard id.
+      operationId: clientDeleteLeaderboardResult
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: The caller has no result there now
+        "400":
+          description: Invalid id (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /trainer/programs/{program_id}/leaderboards:
+    parameters:
+      - name: program_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [trainer]
+      summary: The leaderboards of the caller's program
+      operationId: trainerListLeaderboards
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Switched off ones included, in program order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrainerLeaderboardList"
+        "400":
+          description: Invalid id (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The caller is not a trainer
+        "404":
+          description: Not the caller's program, or deleted (code `not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /trainer/programs/{program_id}/leaderboards/{leaderboard_id}:
+    parameters:
+      - name: program_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: leaderboard_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [trainer]
+      summary: The full ranking of one leaderboard
+      operationId: trainerGetLeaderboard
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Every result, former participants included
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrainerLeaderboard"
+        "400":
+          description: Invalid id (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The caller is not a trainer
+        "404":
+          description: Not the caller's program (code `not_found`), or no such leaderboard in it (code `leaderboard_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
 components:
   securitySchemes:
@@ -4281,6 +4579,7 @@ components:
         - time_cap_sec
         - work_sec
         - rest_sec
+        - leaderboard
       properties:
         id:
           type: string
@@ -4340,6 +4639,13 @@ components:
           minimum: 0
           maximum: 86400
           description: Set only for `intervals`; null otherwise.
+        leaderboard:
+          nullable: true
+          description: >-
+            The leaderboard that is switched on for this block; null otherwise.
+            It is not part of the published version.
+          allOf:
+            - $ref: "#/components/schemas/ProgramBlockLeaderboard"
 
     ProgramBlockType:
       type: string
@@ -4417,6 +4723,44 @@ components:
         created_at:
           type: string
           format: date-time
+
+    LeaderboardScoreType:
+      type: string
+      description: What an athlete enters and how results are ordered.
+      enum:
+        - time
+        - rounds_reps
+        - reps
+        - load_kg
+        - distance_m
+        - calories
+
+    ProgramBlockLeaderboard:
+      type: object
+      required: [leaderboard_id, title, score_type, results_count]
+      properties:
+        leaderboard_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        score_type:
+          $ref: "#/components/schemas/LeaderboardScoreType"
+        results_count:
+          type: integer
+          description: All results, those of former participants included.
+
+    ProgramBlockLeaderboardSet:
+      type: object
+      required: [title, score_type]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: Trimmed; no control characters.
+        score_type:
+          $ref: "#/components/schemas/LeaderboardScoreType"
 
     ProgramDetail:
       allOf:
@@ -5129,7 +5473,8 @@ components:
           description: Latest mark of the current cycle. Null when nothing is marked yet.
         has_leaderboard_next:
           type: boolean
-          description: Always `false` until the leaderboard exists.
+          description: >-
+            A block of `next_day` that the caller sees has a leaderboard that is on.
 
     ClientTrainerListResponse:
       type: object
@@ -5312,6 +5657,7 @@ components:
         - time_cap_sec
         - work_sec
         - rest_sec
+        - leaderboard
       description: '`ProgramDayBlock` with `ClientProgramExercise` exercises.'
       properties:
         id:
@@ -5350,6 +5696,11 @@ components:
         rest_sec:
           type: integer
           nullable: true
+        leaderboard:
+          nullable: true
+          description: The leaderboard of this block that is on; null otherwise.
+          allOf:
+            - $ref: "#/components/schemas/ClientBlockLeaderboard"
 
     ClientProgramExercise:
       type: object
@@ -5430,6 +5781,486 @@ components:
           type: string
           format: date-time
 
+    ClientBlockLeaderboard:
+      type: object
+      required: [leaderboard_id, title, score_type]
+      properties:
+        leaderboard_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        score_type:
+          $ref: "#/components/schemas/LeaderboardScoreType"
+
+    LeaderboardScore:
+      type: object
+      description: >-
+        Every field is present; those that do not belong to the score type are null.
+      required: [time_sec, is_capped, rounds, reps, load_kg, distance_m, calories]
+      properties:
+        time_sec:
+          type: integer
+          nullable: true
+        is_capped:
+          type: boolean
+        rounds:
+          type: integer
+          nullable: true
+        reps:
+          type: integer
+          nullable: true
+        load_kg:
+          type: number
+          nullable: true
+        distance_m:
+          type: integer
+          nullable: true
+        calories:
+          type: integer
+          nullable: true
+
+    LeaderboardMyStatus:
+      type: string
+      description: '`hidden` is not produced yet.'
+      enum:
+        - not_submitted
+        - submitted
+        - hidden
+
+    LeaderboardResultHidden:
+      type: object
+      description: >-
+        Why a result was taken off the ranking. Not produced yet.
+      required: [hidden_at, reason]
+      properties:
+        hidden_at:
+          type: string
+          format: date-time
+        reason:
+          type: string
+
+    LeaderboardAvatar:
+      type: object
+      required: [avatar_url]
+      properties:
+        avatar_url:
+          type: string
+          nullable: true
+          description: Signed relative photo link; null without a photo.
+
+    LeaderboardTopEntry:
+      type: object
+      required: [rank, display_name, avatar_url, score]
+      properties:
+        rank:
+          type: integer
+        display_name:
+          type: string
+        avatar_url:
+          type: string
+          nullable: true
+          description: Signed relative photo link; null without a photo.
+        score:
+          $ref: "#/components/schemas/LeaderboardScore"
+
+    ClientLeaderboardListItem:
+      type: object
+      required: [leaderboard_id, title, score_type, trainer_id, trainer_display_name, program_id, program_name, program_name_ru, day_key, week_number, day_number, participants_count, submitted_count, not_submitted_count, teaser_avatars, block_type, last_result_at, my_status, my_rank, my_score, my_reactions_count, top]
+      properties:
+        leaderboard_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        score_type:
+          $ref: "#/components/schemas/LeaderboardScoreType"
+        trainer_id:
+          type: string
+          format: uuid
+          description: trainers.id
+        trainer_display_name:
+          type: string
+        program_id:
+          type: string
+          format: uuid
+        program_name:
+          type: string
+          description: Name of the version the caller is on.
+        program_name_ru:
+          type: string
+        day_key:
+          type: string
+          format: uuid
+        week_number:
+          type: integer
+        day_number:
+          type: integer
+        participants_count:
+          type: integer
+        submitted_count:
+          type: integer
+          description: Participants with a result.
+        not_submitted_count:
+          type: integer
+        teaser_avatars:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaderboardAvatar"
+          description: Up to 5 photos of the latest results while locked; empty once open.
+        block_type:
+          $ref: "#/components/schemas/ProgramBlockType"
+        last_result_at:
+          type: string
+          format: date-time
+          nullable: true
+        my_status:
+          $ref: "#/components/schemas/LeaderboardMyStatus"
+        my_rank:
+          type: integer
+          nullable: true
+        my_score:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/LeaderboardScore"
+        my_reactions_count:
+          type: integer
+          description: Always 0 for now.
+        top:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaderboardTopEntry"
+          description: Up to 3 first places; empty while locked.
+
+    ClientLeaderboardList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClientLeaderboardListItem"
+
+    LeaderboardBlock:
+      type: object
+      description: >-
+        The block of the caller's assigned version.
+      required: [block_type, instruction, rounds, duration_sec, time_cap_sec, work_sec, rest_sec, exercises]
+      properties:
+        block_type:
+          $ref: "#/components/schemas/ProgramBlockType"
+        instruction:
+          type: string
+        rounds:
+          type: integer
+          nullable: true
+        duration_sec:
+          type: integer
+          nullable: true
+        time_cap_sec:
+          type: integer
+          nullable: true
+        work_sec:
+          type: integer
+          nullable: true
+        rest_sec:
+          type: integer
+          nullable: true
+        exercises:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClientProgramExercise"
+
+    ClientLeaderboardMyResult:
+      type: object
+      required: [result_id, rank, score, note, hidden, submitted_at, modified_at]
+      properties:
+        result_id:
+          type: string
+          format: uuid
+        rank:
+          type: integer
+        score:
+          $ref: "#/components/schemas/LeaderboardScore"
+        note:
+          type: string
+        hidden:
+          nullable: true
+          description: Always null for now.
+          allOf:
+            - $ref: "#/components/schemas/LeaderboardResultHidden"
+        submitted_at:
+          type: string
+          format: date-time
+        modified_at:
+          type: string
+          format: date-time
+
+    ClientLeaderboardEntry:
+      type: object
+      required: [rank, result_id, user_id, display_name, avatar_url, score, is_me, reactions_count, reacted_by_me]
+      properties:
+        rank:
+          type: integer
+          description: Equal results share a place (1, 2, 2, 4).
+        result_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        avatar_url:
+          type: string
+          nullable: true
+          description: Signed relative photo link; null without a photo.
+        score:
+          $ref: "#/components/schemas/LeaderboardScore"
+        is_me:
+          type: boolean
+        reactions_count:
+          type: integer
+          description: Always 0 for now.
+        reacted_by_me:
+          type: boolean
+          description: Always false for now.
+
+    ClientLeaderboard:
+      type: object
+      required: [leaderboard_id, title, score_type, trainer_id, trainer_display_name, program_id, program_name, program_name_ru, day_key, week_number, day_number, participants_count, submitted_count, not_submitted_count, teaser_avatars, block, locked, my_result, entries]
+      properties:
+        leaderboard_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        score_type:
+          $ref: "#/components/schemas/LeaderboardScoreType"
+        trainer_id:
+          type: string
+          format: uuid
+          description: trainers.id
+        trainer_display_name:
+          type: string
+        program_id:
+          type: string
+          format: uuid
+        program_name:
+          type: string
+          description: Name of the version the caller is on.
+        program_name_ru:
+          type: string
+        day_key:
+          type: string
+          format: uuid
+        week_number:
+          type: integer
+        day_number:
+          type: integer
+        participants_count:
+          type: integer
+        submitted_count:
+          type: integer
+          description: Participants with a result.
+        not_submitted_count:
+          type: integer
+        teaser_avatars:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaderboardAvatar"
+          description: Up to 5 photos of the latest results while locked; empty once open.
+        block:
+          $ref: "#/components/schemas/LeaderboardBlock"
+        locked:
+          type: boolean
+          description: True while the caller has no result. Then `entries` is empty and no name, result, place or user id is given.
+        my_result:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/ClientLeaderboardMyResult"
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClientLeaderboardEntry"
+
+    ClientLeaderboardResultResponse:
+      allOf:
+        - $ref: "#/components/schemas/ClientLeaderboard"
+        - type: object
+          required: [previous_rank]
+          properties:
+            previous_rank:
+              type: integer
+              nullable: true
+              description: The caller's place before this write; null for a first result.
+
+    ClientLeaderboardResultRequest:
+      type: object
+      description: >-
+        Only the fields of the leaderboard's score type: `time` takes `time_sec` (within the block's time cap, if any), or `is_capped` with `reps` when the block has a cap; `rounds_reps` takes `rounds` and `reps`; `load_kg` moves in steps of 0.25.
+      required: [program_version_id]
+      properties:
+        program_version_id:
+          type: string
+          format: uuid
+          description: "`assignment.program_version_id` of the program the screen showed."
+        time_sec:
+          type: integer
+          nullable: true
+        is_capped:
+          type: boolean
+        rounds:
+          type: integer
+          nullable: true
+        reps:
+          type: integer
+          nullable: true
+        load_kg:
+          type: number
+          nullable: true
+        distance_m:
+          type: integer
+          nullable: true
+        calories:
+          type: integer
+          nullable: true
+        note:
+          type: string
+          maxLength: 500
+          description: Trimmed; line breaks and tabs are the only control characters allowed.
+
+    TrainerLeaderboardItem:
+      type: object
+      required: [leaderboard_id, title, score_type, enabled, block_type, week_number, day_number, participants_count, submitted_count, hidden_count, open_reports_count, last_result_at]
+      properties:
+        leaderboard_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        score_type:
+          $ref: "#/components/schemas/LeaderboardScoreType"
+        enabled:
+          type: boolean
+        block_type:
+          nullable: true
+          description: Null, like the week and day, when no tree or version has the block.
+          allOf:
+            - $ref: "#/components/schemas/ProgramBlockType"
+        week_number:
+          type: integer
+          nullable: true
+        day_number:
+          type: integer
+          nullable: true
+        participants_count:
+          type: integer
+        submitted_count:
+          type: integer
+        hidden_count:
+          type: integer
+          description: Always 0 for now.
+        open_reports_count:
+          type: integer
+          description: Always 0 for now.
+        last_result_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    TrainerLeaderboardList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrainerLeaderboardItem"
+
+    TrainerLeaderboardEntry:
+      type: object
+      required: [rank, result_id, user_id, display_name, avatar_url, score, note, submitted_at, modified_at, version_number, is_participant, reactions_count, hidden, open_reports_count]
+      properties:
+        rank:
+          type: integer
+          nullable: true
+          description: Null for a former participant.
+        result_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        avatar_url:
+          type: string
+          nullable: true
+          description: Signed relative photo link; null without a photo.
+        score:
+          $ref: "#/components/schemas/LeaderboardScore"
+        note:
+          type: string
+        submitted_at:
+          type: string
+          format: date-time
+        modified_at:
+          type: string
+          format: date-time
+        version_number:
+          type: integer
+          nullable: true
+          description: Null once that version is purged.
+        is_participant:
+          type: boolean
+        reactions_count:
+          type: integer
+          description: Always 0 for now.
+        hidden:
+          nullable: true
+          description: Always null for now.
+          allOf:
+            - $ref: "#/components/schemas/LeaderboardResultHidden"
+        open_reports_count:
+          type: integer
+          description: Always 0 for now.
+
+    TrainerLeaderboardAthlete:
+      type: object
+      required: [user_id, display_name, avatar_url]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+        avatar_url:
+          type: string
+          nullable: true
+          description: Signed relative photo link; null without a photo.
+
+    TrainerLeaderboard:
+      allOf:
+        - $ref: "#/components/schemas/TrainerLeaderboardItem"
+        - type: object
+          required: [outdated_count, entries, not_submitted]
+          properties:
+            outdated_count:
+              type: integer
+              description: >-
+                Active assignees whose version does not have the block. Clients the block is
+                hidden from are not counted.
+            entries:
+              type: array
+              items:
+                $ref: "#/components/schemas/TrainerLeaderboardEntry"
+            not_submitted:
+              type: array
+              description: Participants without a result.
+              items:
+                $ref: "#/components/schemas/TrainerLeaderboardAthlete"
+
     ClientLeaderboardResult:
       type: object
       required: [leaderboard_id, title, score_type, score, rank, participants_count, submitted_at]
@@ -5440,11 +6271,9 @@ components:
         title:
           type: string
         score_type:
-          type: string
+          $ref: "#/components/schemas/LeaderboardScoreType"
         score:
-          type: object
-          description: The score; its keys depend on `score_type`.
-          additionalProperties: true
+          $ref: "#/components/schemas/LeaderboardScore"
         rank:
           type: integer
           nullable: true
@@ -5505,7 +6334,9 @@ components:
             still in the assigned version.
         leaderboard_results:
           type: array
-          description: The caller's Arena results for the day. Always empty until the Arena exists.
+          description: >-
+            The caller's Arena results for the blocks of this `day_key` in the version assigned
+            now. Empty for a mark of an earlier program.
           items:
             $ref: "#/components/schemas/ClientLeaderboardResult"
 

@@ -149,6 +149,14 @@ func duplicateSingleBlock(ctx context.Context, qtx *sqlc.Queries, userID, progra
 	}); err != nil {
 		return fmt.Errorf("copy block clients: %w", err)
 	}
+	if err := qtx.CopyProgramBlockLeaderboard(ctx, sqlc.CopyProgramBlockLeaderboardParams{
+		ProgramID:      pgconv.ToPGUUID(programID),
+		TargetBlockKey: row.BlockKey,
+		SourceBlockKey: block.BlockKey,
+		UserID:         pgconv.ToPGUUID(userID),
+	}); err != nil {
+		return fmt.Errorf("copy block leaderboard: %w", err)
+	}
 	return applyDayBlockOrder(ctx, qtx, dayID, insertUUIDAt(ids, pgconv.FromPGUUID(row.ID), blockIdx+2), userID)
 }
 
@@ -223,6 +231,14 @@ func (s *Store) CopyDayBlock(ctx context.Context, userID, programID, weekID, blo
 		SourceBlockKey: source.BlockKey,
 	}); err != nil {
 		return Detail{}, fmt.Errorf("copy block clients: %w", err)
+	}
+	if err := qtx.CopyProgramBlockLeaderboard(ctx, sqlc.CopyProgramBlockLeaderboardParams{
+		ProgramID:      pgconv.ToPGUUID(programID),
+		TargetBlockKey: row.BlockKey,
+		SourceBlockKey: source.BlockKey,
+		UserID:         pgconv.ToPGUUID(userID),
+	}); err != nil {
+		return Detail{}, fmt.Errorf("copy block leaderboard: %w", err)
 	}
 	if err := normalizeDayBlockSort(ctx, qtx, targetDayID, userID); err != nil {
 		return Detail{}, err

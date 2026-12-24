@@ -174,6 +174,7 @@ func TestAccountDeletion_clientTrainerWithoutTrainerDataIsDeletedWithItsClientDa
 		"client_workout_completions":         -2,
 		"client_workout_completion_comments": -1,
 		"program_block_clients":              -1,
+		"program_block_leaderboard_results":  -1,
 		"client_day_stickers":                -1,
 		"user_avatars":                       -1,
 		"notification_outbox":                -2,
@@ -226,6 +227,17 @@ func seedDeletedTrainerData(t *testing.T, pool *pgxpool.Pool, store *auth.Store,
 	execSQL(t, pool, "block rule", `
 INSERT INTO mentorix.program_block_clients (program_id, block_key, client_user_id, created_by) VALUES ($1, $2, $3, $4)`,
 		published.ID, published.Weeks[0].Days[0].Blocks[0].BlockKey, client, trainer)
+	// A leaderboard with a result of a former participant, on the published version.
+	execSQL(t, pool, "leaderboard", `
+INSERT INTO mentorix.program_block_leaderboards (program_id, block_key, title, score_type, created_by, modified_by)
+VALUES ($1, $2, 'Fran', 'reps', $3, $3)`, published.ID, published.Weeks[0].Days[0].Blocks[0].BlockKey, trainer)
+	execSQL(t, pool, "leaderboard result", `
+INSERT INTO mentorix.program_block_leaderboard_results
+  (program_block_leaderboard_id, client_user_id, program_version_id, reps, rank_value)
+SELECT l.id, $2, v.id, 10, -10
+FROM mentorix.program_block_leaderboards l
+JOIN mentorix.program_versions v ON v.program_id = l.program_id
+WHERE l.program_id = $1`, published.ID, client)
 	// Edits made while the program was live leave the trainer in these columns.
 	execSQL(t, pool, "week editor", `UPDATE mentorix.program_weeks SET modified_by = $1 WHERE program_id = $2`, trainer, published.ID)
 	execSQL(t, pool, "day editor", `UPDATE mentorix.program_week_days SET modified_by = $1 WHERE program_id = $2`, trainer, published.ID)
@@ -276,6 +288,8 @@ func TestAccountDeletion_trainerWithOnlyDeletedProgramsAndExercisesIsDeleted(t *
 		{"version blocks", `SELECT count(*) FROM mentorix.program_version_week_day_blocks b JOIN mentorix.program_version_week_days d ON d.id = b.program_version_week_day_id JOIN mentorix.program_versions v ON v.id = d.program_version_id WHERE v.program_id = $1`},
 		{"version block exercises", `SELECT count(*) FROM mentorix.program_version_week_day_block_exercises e JOIN mentorix.program_version_week_day_blocks b ON b.id = e.program_version_week_day_block_id JOIN mentorix.program_version_week_days d ON d.id = b.program_version_week_day_id JOIN mentorix.program_versions v ON v.id = d.program_version_id WHERE v.program_id = $1`},
 		{"block visibility rules", `SELECT count(*) FROM mentorix.program_block_clients WHERE program_id = $1`},
+		{"leaderboards", `SELECT count(*) FROM mentorix.program_block_leaderboards WHERE program_id = $1`},
+		{"leaderboard results", `SELECT count(*) FROM mentorix.program_block_leaderboard_results r JOIN mentorix.program_block_leaderboards l ON l.id = r.program_block_leaderboard_id WHERE l.program_id = $1`},
 	}
 	const exerciseRows = `SELECT count(*) FROM mentorix.exercises WHERE id = $1`
 	for _, rows := range programRows {
@@ -501,6 +515,16 @@ INSERT INTO mentorix.client_workout_completion_comments (client_workout_completi
 			execSQL(t, pool, "block rule", `
 INSERT INTO mentorix.program_block_clients (program_id, block_key, client_user_id, created_by) VALUES ($1, $2, $3, $4)`,
 				base.programID, base.blockKey, otherClient(t, store, "rule"), account)
+		}},
+		{"a leaderboard the user created", func(t *testing.T, pool *pgxpool.Pool, _ *auth.Store, base deletionBase, account, _ uuid.UUID) {
+			execSQL(t, pool, "leaderboard", `
+INSERT INTO mentorix.program_block_leaderboards (program_id, block_key, title, score_type, created_by, modified_by)
+VALUES ($1, $2, 'Fran', 'reps', $3, $4)`, base.programID, base.blockKey, account, base.trainerUser)
+		}},
+		{"a leaderboard the user last modified", func(t *testing.T, pool *pgxpool.Pool, _ *auth.Store, base deletionBase, account, _ uuid.UUID) {
+			execSQL(t, pool, "leaderboard", `
+INSERT INTO mentorix.program_block_leaderboards (program_id, block_key, title, score_type, modified_by, created_by)
+VALUES ($1, $2, 'Fran', 'reps', $3, $4)`, base.programID, base.blockKey, account, base.trainerUser)
 		}},
 		{"an exercise the user last modified", func(t *testing.T, pool *pgxpool.Pool, _ *auth.Store, base deletionBase, account, _ uuid.UUID) {
 			execSQL(t, pool, "exercise editor", `
