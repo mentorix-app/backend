@@ -455,8 +455,8 @@ WHERE created_by = $1
   AND deleted_at IS NOT NULL
 `
 
-// Removes the soft-deleted programs the user created, with their trees, versions and block
-// visibility rules (the foreign keys cascade). The deletion calls it after
+// Removes the soft-deleted programs the user created, with their trees, versions, block
+// visibility rules and leaderboards with their results (the foreign keys cascade). The deletion calls it after
 // TrainerHasBusinessData passed under the account locks, so every such program is purgeable.
 // As a safety net, an assignment that still references a purged program makes the delete
 // fail on the foreign key (RESTRICT, the deletion answers 409 and changes nothing). A workout
@@ -630,6 +630,11 @@ SELECT (
       AND NOT EXISTS (SELECT 1 FROM purgeable_programs pp WHERE pp.id = pbc.program_id)
   )
   OR EXISTS (
+    SELECT 1 FROM mentorix.program_block_leaderboards pbl
+    WHERE (pbl.created_by = $1 OR pbl.modified_by = $1)
+      AND NOT EXISTS (SELECT 1 FROM purgeable_programs pp WHERE pp.id = pbl.program_id)
+  )
+  OR EXISTS (
     SELECT 1 FROM mentorix.trainer_plan_entitlements tpe
     WHERE tpe.source IN ('app_store', 'google_play') AND tpe.trainer_id IN (SELECT id FROM trainer)
   )
@@ -638,7 +643,8 @@ SELECT (
 
 // True when the user's trainer side holds anything that account deletion must not destroy:
 // clients, authored or last edited programs, program trees, versions and exercises,
-// assignments, workout completions and comments on them, block visibility rules, and
+// assignments, workout completions and comments on them, block visibility rules,
+// leaderboards, and
 // entitlements paid through a store. The edited columns are the ones the database cannot
 // detach from the user (RESTRICT, or SET NULL on a NOT NULL column). Invites and
 // admin-granted entitlements do not count: they go with the trainers row.

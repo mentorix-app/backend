@@ -592,6 +592,7 @@ func (s *Store) CleanupProgramVersions(ctx context.Context, programID uuid.UUID)
 	if _, err := s.q.PurgeOrphanProgramBlockClientsForProgram(ctx, pgconv.ToPGUUID(programID)); err != nil {
 		_ = err
 	}
+	s.purgeOrphanLeaderboards(ctx, programID)
 	return result, nil
 }
 
@@ -609,5 +610,6 @@ func (s *Store) cleanupUnusedVersionsBestEffort(ctx context.Context, programID u
 		if _, err := s.q.PurgeOrphanProgramBlockClientsForProgram(ctx, pgconv.ToPGUUID(programID)); err != nil {
 			_ = err
 		}
+		s.purgeOrphanLeaderboards(ctx, programID)
 	}
 }

@@ -645,10 +645,10 @@ func newCountingPool(t *testing.T, url string) (*pgxpool.Pool, *queryCounter) {
 }
 
 // Upper bounds, independent of the number of weeks, days and blocks:
-// detail = program row + weeks + days + blocks + exercises + rules, then
-// enrich = assignment count + latest version.
+// detail = program row + weeks + days + blocks + exercises + rules + leaderboards,
+// then enrich = assignment count + latest version.
 const (
-	maxQueriesPerDetail = 8
+	maxQueriesPerDetail = 9
 	// list = count + page, then 2 batched aggregates and 4 tree queries per
 	// published program.
 	listFixedQueries        = 4

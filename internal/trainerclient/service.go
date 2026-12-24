@@ -15,6 +15,7 @@ import (
 	"mentorix-backend/internal/avatar"
 	"mentorix-backend/internal/db/pgconv"
 	"mentorix-backend/internal/db/sqlc"
+	"mentorix-backend/internal/leaderboard"
 	"mentorix-backend/internal/program"
 	"mentorix-backend/internal/subscription"
 	"mentorix-backend/internal/workoutcompletion"
@@ -42,6 +43,7 @@ type Service struct {
 	activeTrainer ActiveTrainerStore
 	quota         *subscription.Checker
 	completions   completionLog
+	boards        leaderboardReader
 	jwtSecret     string
 	photos        ProfilePhotoFetcher
 }
@@ -64,6 +66,7 @@ func NewService(pool *pgxpool.Pool, programs ClientProgramService, invites Invit
 		activeTrainer: activeTrainer,
 		quota:         subscription.NewChecker(pool),
 		completions:   workoutcompletion.NewService(pool),
+		boards:        leaderboard.NewStore(pool),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -166,7 +169,14 @@ func (s *Service) ListClientTrainers(ctx context.Context, clientUserID uuid.UUID
 	if err != nil {
 		return nil, err
 	}
-	return enrichClientTrainers(ctx, clientUserID, items, s.jwtSecret, s.clientProgramSummary)
+	trainers, err := enrichClientTrainers(ctx, clientUserID, items, s.jwtSecret, s.clientProgramSummary)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.markLeaderboardNext(ctx, clientUserID, trainers); err != nil {
+		return nil, err
+	}
+	return trainers, nil
 }
 
 // enrichClientTrainers adds the photo and the program summary to each item. A trainer

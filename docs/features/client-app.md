@@ -26,6 +26,7 @@ The analytics answer is the signed-link page's, kept the same on purpose. The co
 - `assignment` has `assignment_id`, `program_id`, `program_version_id`, `completion_cycle_id` and `assigned_at`. `assignment` and `program` are `null` while the trainer has not assigned a program, and `completed_days` is then `[]`.
 - `program` is built for the app, not the trainer's editor view: `program_id`, `name`, `name_ru`, `description`, `description_ru`, `category`, `difficulty`, `preview_image_url` and `weeks`. It has no owner ids, counters or draft state. Weeks, days and blocks are the trainer-side shapes, cut to the blocks this client may see ([program-block-visibility.md](program-block-visibility.md)). In a block, `client_user_ids` is `[]` for a shared block and holds only the caller for a restricted one, so other clients are never named. A note comes as a block with `block_type: note`, its text in `instruction` and `exercises: []`.
 - Each exercise also carries `video_url`, `preview_image_url`, `description` and `description_ru`, read live from the exercise catalog with its names. Each is `""` when the catalog has none; a soft-deleted catalog exercise keeps its values. The two URLs reach the client only as `https` links with a host, no user info and at most 2048 characters; any other stored value is sent as `""`. The trainer API, the bot and the completion snapshot do not carry them.
+- A block the caller takes part in a leaderboard of carries `leaderboard: {leaderboard_id, title, score_type}`; otherwise `leaderboard` is `null` ([leaderboards.md](leaderboards.md)).
 - Every day carries `day_key`, the stable id of the day. `completed_days` is a list of `{day_key, completed_at, completion_id}` for the days marked done in the current completion cycle, ordered by key; it can name days a newer version no longer has. `completed_at` is the UTC time of the mark, and `completion_id` opens that mark with `GET /client/completions/{completion_id}`.
 
 ## Trainers
@@ -39,7 +40,7 @@ The analytics answer is the signed-link page's, kept the same on purpose. The co
   - `total_training_days` counts the training days the caller sees; `completed_days` counts those marked in the cycle. Rest days are neither counted nor offered as the next day.
   - `next_day` is `{week_number, day_number, day_key}` of the first training day not marked yet, in display order. It is `null` when every training day is done or the program has none.
   - `last_completed_at` is the latest mark of the cycle, or `null` when nothing is marked.
-  - `has_leaderboard_next` is always `false` until the leaderboard exists.
+  - `has_leaderboard_next` is `true` when the next day has a block with a leaderboard the caller takes part in ([leaderboards.md](leaderboards.md)).
 
 ## Sharing health data
 
@@ -73,7 +74,7 @@ Each item has:
 - `program_id`, `program_name`, `program_name_ru`, `week_number` and `day_number`. These come from the snapshot saved with the mark, not from the current program. `program_id` is `null` once the program is deleted; the names stay.
 - `trainer_comment`: `{text, created_at}`, or `null` while the trainer has not replied.
 - `is_current_cycle`: `true` when the mark belongs to the completion cycle of the trainer's current assignment and its day is still in the assigned version. A mark from an earlier assignment, or of a day the current version no longer has, is `false`, and so is any mark when the trainer has no active assignment for the caller.
-- `leaderboard_results`: always `[]` until the Arena exists.
+- `leaderboard_results`: the caller's results in the leaderboards of that day, from the current assignment only. A mark from an earlier program has `[]` ([leaderboards.md](leaderboards.md)).
 
 `GET /client/completions/{completion_id}` returns one item in the same shape. A mark that is not the caller's, does not exist, or belongs to a trainer whose link is not active answers `404 not_found`. An id that is not a UUID answers `400 bad_request`. A missing or invalid token answers `401`.
 

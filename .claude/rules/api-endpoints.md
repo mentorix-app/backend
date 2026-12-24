@@ -73,7 +73,7 @@ Prefix: `/programs/{id}/weeks/{week_id}`
 | Week | `POST /weeks`, `PUT /weeks/reorder`, `DELETE /weeks/{week_id}` |
 | Day collection | `POST /days`, `PUT /days/reorder`, `DELETE /days/{day_id}` |
 | Block collection (in day) | `POST /days/{day_id}/blocks`, `PUT …/blocks/reorder`, `POST …/blocks/merge` |
-| Block instance | `PATCH /blocks/{block_id}`, `DELETE /blocks/{block_id}`, `POST …/ungroup`, `POST …/move`, `POST …/copy`, `PUT …/blocks/{block_id}/clients` |
+| Block instance | `PATCH /blocks/{block_id}`, `DELETE /blocks/{block_id}`, `POST …/ungroup`, `POST …/move`, `POST …/copy`, `PUT …/blocks/{block_id}/clients`, `PUT\|DELETE …/blocks/{block_id}/leaderboard` |
 | Block exercises | `POST /blocks/{block_id}/exercises`, `PUT …/exercises/reorder`, `PUT\|DELETE …/exercises/{item_id}`, `POST …/extract`, `POST …/move`, `POST …/exercises/{item_id}/duplicate` |
 
 Day id **only** where the operation is about the day's block list (create, reorder, merge). Block `block_id` ops sit at week level.
@@ -90,6 +90,7 @@ Day id **only** where the operation is about the day's block list (create, reord
 | `/client/avatar` | own profile photo: `PUT` (raw JPEG or PNG body), `DELETE` |
 | `/client/push-devices/{installation_id}` | the caller's iPhone installation for push: `PUT` registers, `DELETE` removes; any signed-in user |
 | `/admin/users/{user_id}/avatar` | `DELETE`: admin removes a user's uploaded photo |
+| `/client/leaderboards`, `/trainer/programs/{program_id}/leaderboards` | Arena: any signed-in user takes part; the trainer reads only as the program's creator |
 | `/health`, `/health/ready` | no `created_at` |
 
 `POST /telegram/webhook` (`cmd/api/main.go`) is called only by Telegram. It is deliberately outside `api/openapi.yaml` and the contract test.

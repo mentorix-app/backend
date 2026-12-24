@@ -59,6 +59,8 @@ type programStore interface {
 	GetVersionDetail(ctx context.Context, versionID uuid.UUID) (Detail, error)
 	GetVersionDetailForClient(ctx context.Context, versionID, clientUserID uuid.UUID) (Detail, error)
 	SetBlockClients(ctx context.Context, userID, programID, weekID, blockID uuid.UUID, clientUserIDs []uuid.UUID) (Detail, error)
+	SetBlockLeaderboard(ctx context.Context, userID, programID, weekID, blockID uuid.UUID, in LeaderboardInput) (Detail, error)
+	DisableBlockLeaderboard(ctx context.Context, userID, programID, weekID, blockID uuid.UUID) error
 }
 
 // QuotaChecker verifies plan quotas for a trainer user; nil disables checks (tests).

@@ -48,6 +48,14 @@ type fakeProgramStore struct {
 	err          error
 }
 
+func (f *fakeProgramStore) SetBlockLeaderboard(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID, LeaderboardInput) (Detail, error) {
+	return f.detail, f.err
+}
+
+func (f *fakeProgramStore) DisableBlockLeaderboard(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) error {
+	return f.err
+}
+
 func (f *fakeProgramStore) CreateDraft(context.Context, uuid.UUID) (Detail, error) {
 	return f.createDetail, f.err
 }

@@ -92,6 +92,8 @@ Who sees the block; table schema, `block_key`, day invariant, and inheritance du
 
 To move exercise in a group to another day: first extract to `single` (inherits group client list), then move.
 
+A block with a leaderboard that is on cannot be merged or ungrouped (`409 block_has_leaderboard`). A copy of a block and a duplicated single carry the leaderboard's title and type, never its results. Rules: [leaderboards.md](leaderboards.md).
+
 ## Publish
 
 - `single`: exactly 1 exercise; `sets`/`reps` optional (`null`/omit); when present, string format: digits only (`3`), single `/` (`5/4`), or single `-` (`3-6`).

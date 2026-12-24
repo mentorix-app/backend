@@ -8,6 +8,7 @@ Lists only **implemented** features, aligned with code. Plans are added as work 
 | ------- | ---- |
 | Exercise blocks in a program day (single / groups, merge, move, copy, duplicate, format settings) | [features/program-blocks.md](features/program-blocks.md) |
 | Per-client block visibility (`block_key`, client list on block) | [features/program-block-visibility.md](features/program-block-visibility.md) |
+| Leaderboard on a program block (Arena): trainer switches it on, athletes enter one result and see the ranking (`/client/leaderboards`, `/trainer/programs/{program_id}/leaderboards`) | [features/leaderboards.md](features/leaderboards.md) |
 | Trainer notes in a program day (`note` block; a day without exercises is a rest day in the bot, the app and analytics) | [features/program-blocks.md](features/program-blocks.md) |
 | Infrastructure (health, config, slog, CORS, proxy) | [features/health.md](features/health.md), [architecture.md](architecture.md) |
 | Public app config (`GET /app/config`: minimum app versions and feature flags from env, no database) | [features/app-config.md](features/app-config.md) |
@@ -39,7 +40,7 @@ Lists only **implemented** features, aligned with code. Plans are added as work 
 | CI/CD (`make check-ci`, Deploy Hook stage, migrate preDeploy) | [environments.md](environments.md), [maintenance.md](maintenance.md) |
 | sqlc store + integration tests | `internal/db/` |
 | Render stage (Blueprint) | [environments.md](environments.md), [`render.yaml`](../render.yaml) |
-| Garbage cleanup (one-row assignments, auto version purge, orphaned block visibility rules, invites, stale Redis, janitor) | [features/garbage-cleanup.md](features/garbage-cleanup.md) |
+| Garbage cleanup (one-row assignments, auto version purge, orphaned block visibility rules and leaderboards, invites, stale Redis, janitor) | [features/garbage-cleanup.md](features/garbage-cleanup.md) |
 
-_Migrations: version 41 (`./scripts/migrate-check.sh`)._
+_Migrations: version 42 (`./scripts/migrate-check.sh`)._
 

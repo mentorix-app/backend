@@ -57,6 +57,10 @@ const (
 	CodeProgramChanged          = "program_changed"
 	CodeDayNotFound             = "day_not_found"
 	CodeWorkoutAlreadyCompleted = "workout_already_completed"
+	CodeLeaderboardHasResults   = "leaderboard_has_results"
+	CodeBlockHasLeaderboard     = "block_has_leaderboard"
+	CodeLeaderboardNotFound     = "leaderboard_not_found"
+	CodeInvalidScore            = "invalid_score"
 
 	CodeAccountDeletionUnavailable    = "account_deletion_unavailable"
 	CodeAppleAuthorizationRequired    = "apple_authorization_required"

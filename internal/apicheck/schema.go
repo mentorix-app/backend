@@ -15,6 +15,7 @@ import (
 	"mentorix-backend/internal/exercise"
 	"mentorix-backend/internal/health"
 	httpx "mentorix-backend/internal/http"
+	"mentorix-backend/internal/leaderboard"
 	"mentorix-backend/internal/notification"
 	"mentorix-backend/internal/program"
 	"mentorix-backend/internal/subscription"
@@ -69,6 +70,27 @@ func schemaBindings() []schemaBinding {
 		{name: "ProgramDayBlockMove", typ: reflect.TypeOf(program.DayBlockMoveRequest{})},
 		{name: "ProgramDayBlockCopy", typ: reflect.TypeOf(program.DayBlockCopyRequest{})},
 		{name: "ProgramBlockClientsSet", typ: reflect.TypeOf(program.BlockClientsSetRequest{})},
+		{name: "ClientBlockLeaderboard", typ: reflect.TypeOf(leaderboard.BlockRef{})},
+		{name: "LeaderboardScore", typ: reflect.TypeOf(leaderboard.Score{})},
+		{name: "LeaderboardResultHidden", typ: reflect.TypeOf(leaderboard.Hidden{})},
+		{name: "LeaderboardAvatar", typ: reflect.TypeOf(leaderboard.Avatar{})},
+		{name: "LeaderboardTopEntry", typ: reflect.TypeOf(leaderboard.TopEntry{})},
+		{name: "ClientLeaderboardListItem", typ: reflect.TypeOf(leaderboard.ListItem{})},
+		{name: "ClientLeaderboardList", typ: reflect.TypeOf(leaderboard.ListResponse{})},
+		{name: "LeaderboardBlock", typ: reflect.TypeOf(leaderboard.Block{})},
+		{name: "ClientProgramExercise", typ: reflect.TypeOf(leaderboard.BlockExercise{})},
+		{name: "ClientLeaderboardMyResult", typ: reflect.TypeOf(leaderboard.MyResult{})},
+		{name: "ClientLeaderboardEntry", typ: reflect.TypeOf(leaderboard.Entry{})},
+		{name: "ClientLeaderboard", typ: reflect.TypeOf(leaderboard.Ranking{})},
+		{name: "ClientLeaderboardResultResponse", typ: reflect.TypeOf(leaderboard.ResultResponse{})},
+		{name: "ClientLeaderboardResultRequest", typ: reflect.TypeOf(leaderboard.ResultRequest{})},
+		{name: "TrainerLeaderboardItem", typ: reflect.TypeOf(leaderboard.TrainerListItem{})},
+		{name: "TrainerLeaderboardList", typ: reflect.TypeOf(leaderboard.TrainerListResponse{})},
+		{name: "TrainerLeaderboardEntry", typ: reflect.TypeOf(leaderboard.TrainerEntry{})},
+		{name: "TrainerLeaderboardAthlete", typ: reflect.TypeOf(leaderboard.Athlete{})},
+		{name: "TrainerLeaderboard", typ: reflect.TypeOf(leaderboard.TrainerRanking{})},
+		{name: "ProgramBlockLeaderboard", typ: reflect.TypeOf(program.BlockLeaderboard{})},
+		{name: "ProgramBlockLeaderboardSet", typ: reflect.TypeOf(program.BlockLeaderboardSetRequest{})},
 		{name: "ProgramBlockExerciseExtract", typ: reflect.TypeOf(program.BlockExerciseExtractRequest{})},
 		{name: "ProgramExerciseMove", typ: reflect.TypeOf(program.ExerciseMoveRequest{})},
 		{name: "ProgramDayExerciseUpsert", typ: reflect.TypeOf(program.DayExerciseUpsertRequest{})},
@@ -228,6 +250,13 @@ func enumBindings() []enumBinding {
 		{name: "Difficulty", values: []string{
 			string(exercise.DifficultyBeginner), string(exercise.DifficultyIntermediate),
 			string(exercise.DifficultyAdvanced), string(exercise.DifficultyExpert),
+		}},
+		{name: "LeaderboardScoreType", values: []string{
+			string(leaderboard.ScoreTypeTime), string(leaderboard.ScoreTypeRoundsReps), string(leaderboard.ScoreTypeReps),
+			string(leaderboard.ScoreTypeLoadKg), string(leaderboard.ScoreTypeDistanceM), string(leaderboard.ScoreTypeCalories),
+		}},
+		{name: "LeaderboardMyStatus", values: []string{
+			string(leaderboard.MyStatusNotSubmitted), string(leaderboard.MyStatusSubmitted), string(leaderboard.MyStatusHidden),
 		}},
 		{name: "ProgramStatus", values: []string{
 			string(program.StatusDraft), string(program.StatusPublished), string(program.StatusArchived),

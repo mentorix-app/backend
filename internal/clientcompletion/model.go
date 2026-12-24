@@ -4,11 +4,12 @@
 package clientcompletion
 
 import (
-	"encoding/json"
 	"errors"
 	"time"
 
 	"github.com/google/uuid"
+
+	"mentorix-backend/internal/leaderboard"
 )
 
 var (
@@ -28,17 +29,9 @@ type TrainerComment struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// LeaderboardResult is the client's result in an Arena leaderboard of the completed day.
-// The Arena does not exist yet, so the list is always empty; the type fixes the contract.
-type LeaderboardResult struct {
-	LeaderboardID     uuid.UUID       `json:"leaderboard_id"`
-	Title             string          `json:"title"`
-	ScoreType         string          `json:"score_type"`
-	Score             json.RawMessage `json:"score"`
-	Rank              *int            `json:"rank"`
-	ParticipantsCount int             `json:"participants_count"`
-	SubmittedAt       time.Time       `json:"submitted_at"`
-}
+// LeaderboardResult is the client's result in an Arena leaderboard of the completed day,
+// in the version the client is assigned now. A mark of an earlier program has none.
+type LeaderboardResult = leaderboard.DayResult
 
 // Item is one marked day. The program fields come from the snapshot stored with the mark,
 // not from the current program. ProgramID is null once the program is deleted.
