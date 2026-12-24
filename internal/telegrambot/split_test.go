@@ -17,7 +17,7 @@ func sendDay(t *testing.T, day program.Day) []tgbotapi.MessageConfig {
 	api := &fakeTelegramAPI{}
 	bot := New(api, &fakeTrainerClient{})
 	weeks := []program.Week{{WeekNumber: 1, Days: []program.Day{day}}}
-	bot.sendProgramDay(1, 1, 1, day, weeks, false)
+	bot.sendProgramDay(1, 1, 1, day, weeks, false, nil)
 	return api.sent
 }
 

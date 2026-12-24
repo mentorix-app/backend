@@ -1,7 +1,7 @@
 # Leaderboards (Arena)
 
-**Status:** implemented (switch on, results, ranking; reactions, hiding and reports are placeholders)  
-**Code:** `internal/leaderboard/` (athlete and trainer reads, result writes, ranking, score rules), `internal/program/store_block_leaderboard.go` and `handlers_leaderboard.go` (trainer settings, block rules, cleanup), `internal/cleanup/janitor.go`, `db/migrations/000042_block_leaderboards.up.sql`
+**Status:** implemented (switch on, results, ranking, fires; hiding and reports are placeholders)  
+**Code:** `internal/leaderboard/` (athlete and trainer reads, result writes, ranking, score rules, fires in `reaction.go`), `internal/program/store_block_leaderboard.go` and `handlers_leaderboard.go` (trainer settings, block rules, cleanup), `internal/cleanup/janitor.go`, `db/migrations/000042_block_leaderboards.up.sql`, `db/migrations/000043_leaderboard_reactions.up.sql`
 
 ## Purpose
 
@@ -12,20 +12,15 @@ A trainer puts a leaderboard on one block of a program, at once and without publ
 Defined in [db/schema.sql](../../db/schema.sql):
 
 - `program_block_leaderboards`: one row per `(program_id, block_key)`; `disabled_at` set means switched off.
-- `program_block_leaderboard_results`: one result per athlete; `rank_value` is the sort key, lower is better; `program_version_id` becomes `NULL` when its version is purged.
+- `program_block_leaderboard_results`: one result per athlete; `rank_value` is the sort key, lower is better; `program_version_id` becomes `NULL` when its version is purged; `reactions_notify_at` is when the last fire message on it is or was due.
+- `program_block_leaderboard_result_reactions`: one fire per athlete on a result (`reaction_type` is `fire`); `removed_at` set means taken back. Both foreign keys cascade, so a fire goes with the result and with the user.
 - `program_block_leaderboard_participants`: a view that defines who takes part (below).
 
 The key is `block_key`, so the leaderboard holds on every version that carries the block.
 
 ## Participants
 
-An athlete takes part when all of these hold:
-
-- an active link with the trainer (`trainer_clients.status = 'active'`);
-- an active assignment to the program (`program_assignments.status = 'active'`);
-- the program is not soft-deleted;
-- the block, by `block_key`, is in the assigned version;
-- there is no visibility rule for the block, or a rule that names this athlete ([program-block-visibility.md](program-block-visibility.md)).
+An athlete takes part when the link with the trainer (`trainer_clients.status = 'active'`) and the assignment (`program_assignments.status = 'active'`) are active, the program is not soft-deleted, the block (by `block_key`) is in the assigned version, and there is no visibility rule for the block or a rule that names this athlete ([program-block-visibility.md](program-block-visibility.md)).
 
 The view is the only definition. Every read and write takes participants from it. A test compares it with `program.FilterDetailForClient`, which applies the same rule to the program itself. A switched off leaderboard still has participants, because the trainer sees them. A blocked, reassigned or unpublished-block athlete is not a participant; their results stay in the table ([Reassignment and deletion](#reassignment-and-deletion)).
 
@@ -70,14 +65,23 @@ The score type decides which fields an athlete fills. Every listed field is requ
 
 ## Writing a result
 
-`PUT` on the result route sends the score, a note of at most 500 characters, and `program_version_id`, the version the screen showed.
+`PUT` on the result route sends the score, a note of at most 1000 characters, and `program_version_id`, the version the screen showed.
 
 - If that id is not the caller's current assigned version, the answer is `409 program_changed` and nothing is written.
 - The participant is checked before the transaction and again after it takes the user row (key share) and the leaderboard row. A type change, switch-off, reassignment or version purge that committed first is seen. Someone who is no longer a participant gets `404 leaderboard_not_found`, and nothing is written. One still a participant on a moved version gets `409 program_changed`.
 - The write commits before the answer is built. A caller who stops taking part after the commit gets `404 leaderboard_not_found`, and the stored result stays.
-- The answer is the ranking after the write, plus `previous_rank` (`null` for a first result).
+- The answer is the ranking after the write, plus `previous_rank` (`null` for a first result). Athletes it moved down get a notice in the same transaction ([leaderboard-notifications.md](leaderboard-notifications.md)).
 - The same values and note sent again write nothing (same `modified_at`). The comparison ignores the version, so after a sync an unchanged result keeps its old `program_version_id` until a value or the note changes.
 - `DELETE` on the same route removes the caller's own result at any time: after a switch-off, after leaving the program, or when the block is hidden. It takes no leaderboard lock and answers `204` even for an unknown leaderboard. A type change running at the same time still counts the row until this commits.
+
+## Fires
+
+An athlete with a result of their own can put a fire on another athlete's result. `PUT` and `DELETE /client/leaderboard-results/{result_id}/reaction` take no body and answer `{reactions_count, reacted_by_me}`. Both are idempotent.
+
+- Checks, in order: the result exists, its leaderboard is on, and both athletes take part (`404 leaderboard_not_found`); the result is not the caller's (`422 cannot_react_own_result`); the caller has a result on this leaderboard (`403 leaderboard_locked`).
+- One fire per athlete and result. A changed result keeps its fires; deleting the result removes them.
+- A taken-back fire counts nowhere. `PUT` on the same route puts it back. Its effect on the messages is in [leaderboard-notifications.md](leaderboard-notifications.md#timing).
+- Counts include fires from athletes who have left the program since. The `entries` of an open ranking carry `reactions_count` and `reacted_by_me`; trainer entries carry `reactions_count`; the list item carries `my_reactions_count`.
 
 ## Trainer reads
 
@@ -115,10 +119,11 @@ A block that is out of the working tree cannot be switched off through the block
 
 ## Lock order
 
-The leaderboard row is always the last lock taken.
+The leaderboard row is locked before any result row.
 
-- A result write takes the user row (key share), then the leaderboard row (`FOR NO KEY UPDATE`). Athletes of one leaderboard write one at a time.
-- A trainer's settings take the program row, then the leaderboard row (`FOR UPDATE`).
+- A result write takes the user row (key share), then the leaderboard row (`FOR NO KEY UPDATE`). Athletes of one leaderboard write one at a time. Its overtaken notices lock the other athletes' user rows with key share and skip the locked ones.
+- A reaction takes the caller's and the owner's user rows (key share, by id), then the result row (`FOR NO KEY UPDATE`). It never takes the leaderboard row.
+- A trainer's settings take the program row, then the leaderboard row (`FOR UPDATE`). A new leaderboard's notices lock the participants' user rows the same way, skipping locked ones.
 - Account deletion and the version purge take trainer, user or program rows first; leaderboard and result rows follow through foreign keys.
 
 Result writes do not lock the assignment or the trainer row; the conditional write does the version check.
@@ -133,13 +138,7 @@ An orphan's `block_key` is in no working tree and no saved version. Block visibi
 
 ## Placeholders
 
-Contract fields that hold fixed values until their features exist:
-
-- `hidden` on a result is `null`, `hidden_count` is `0`, and `my_status` `hidden` is never produced.
-- `reactions_count` is `0`, `reacted_by_me` is `false`, and `my_reactions_count` is `0`.
-- `open_reports_count` is `0`.
-
-They wait for reactions, hiding and reports. The leaderboard notification settings are stored, and no event uses them yet ([notifications.md](notifications.md)).
+Contract fields with fixed values until their features exist: `hidden` on a result is `null`, `hidden_count` is `0`, `my_status` `hidden` is never produced, and `open_reports_count` is `0`. They wait for hiding and reports.
 
 ## Reads outside the Arena
 

@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strconv"
 	"strings"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 	"github.com/google/uuid"
 
+	"mentorix-backend/internal/leaderboard"
 	"mentorix-backend/internal/program"
 	"mentorix-backend/internal/telegram"
 	"mentorix-backend/internal/trainerclient"
@@ -44,6 +46,12 @@ type ClientAnalyticsLinker interface {
 	BuildClientAnalyticsLink(clientUserID, trainerID uuid.UUID) string
 }
 
+// LeaderboardReader gives the leaderboards of a client's program from one trainer, keyed
+// by block_key; only those the client takes part in. Implemented by leaderboard.Store.
+type LeaderboardReader interface {
+	ClientBlocks(ctx context.Context, clientUserID, trainerID uuid.UUID) (map[uuid.UUID]leaderboard.BlockRef, error)
+}
+
 // LinkCodeIssuer hands out one-time codes that link a Telegram user to an app
 // account. Implemented by auth.LinkCodeStore; nil disables `/start link`.
 type LinkCodeIssuer interface {
@@ -58,6 +66,8 @@ type Bot struct {
 	links     ClientAnalyticsLinker
 	avatars   trainerclient.AvatarCheckStore
 	linkCodes LinkCodeIssuer
+	boards    LeaderboardReader
+	linkBase  string // of the app links, empty for no button
 	menu      tgbotapi.ReplyKeyboardMarkup
 }
 
@@ -90,6 +100,21 @@ func WithLinkCodes(i LinkCodeIssuer) BotOption {
 func WithClientAnalyticsLink(l ClientAnalyticsLinker) BotOption {
 	return func(b *Bot) {
 		b.links = l
+	}
+}
+
+// WithLeaderboards names the leaderboards of a day in the day message.
+func WithLeaderboards(r LeaderboardReader) BotOption {
+	return func(b *Bot) {
+		b.boards = r
+	}
+}
+
+// WithAppLinkBase adds buttons that open those leaderboards in the app. An empty base
+// leaves them out.
+func WithAppLinkBase(base string) BotOption {
+	return func(b *Bot) {
+		b.linkBase = base
 	}
 }
 
@@ -301,17 +326,51 @@ func (b *Bot) handleProgramDay(ctx context.Context, chatID int64, telegramUserID
 			return
 		}
 	}
-	b.sendProgramDay(chatID, weekNumber, dayNumber, *day, resp.Program.Weeks, completed)
+	boards := b.dayLeaderboards(ctx, telegramUserID, resp.TrainerID, *day)
+	b.sendProgramDay(chatID, weekNumber, dayNumber, *day, resp.Program.Weeks, completed, boards)
 }
 
-func (b *Bot) sendProgramDay(chatID int64, weekNumber, dayNumber int, day program.Day, weeks []program.Week, completed bool) {
+func (b *Bot) sendProgramDay(
+	chatID int64, weekNumber, dayNumber int, day program.Day, weeks []program.Week, completed bool,
+	boards map[uuid.UUID]leaderboard.BlockRef,
+) {
 	inline := programDayKeyboard(weeks, weekNumber, dayNumber, day, completed)
-	messages := splitMessages(formatProgramDayParts(weekNumber, dayNumber, day), messageLimit)
+	var arena [][]tgbotapi.InlineKeyboardButton
+	if b.linkBase != "" {
+		arena = arenaRows(b.linkBase, day, boards)
+	}
+	messages := splitMessages(formatProgramDayParts(weekNumber, dayNumber, day, boards), messageLimit)
 	last := len(messages) - 1
 	for _, text := range messages[:last] {
 		b.sendMarkdown(chatID, text, b.menu)
 	}
-	b.sendMarkdownWithInline(chatID, messages[last], b.menu, inline)
+	b.sendDayKeyboard(chatID, messages[last], arena, inline)
+}
+
+// sendDayKeyboard sends the last part of the day message with the Arena buttons above the
+// others. When Telegram refuses it (400), so nothing arrived, it goes once without them:
+// an address it does not take must not cost the other buttons.
+func (b *Bot) sendDayKeyboard(
+	chatID int64, text string, arena [][]tgbotapi.InlineKeyboardButton, inline tgbotapi.InlineKeyboardMarkup,
+) {
+	if len(arena) > 0 {
+		msg := tgbotapi.NewMessage(chatID, text)
+		msg.ParseMode = tgbotapi.ModeMarkdown
+		msg.ReplyMarkup = tgbotapi.NewInlineKeyboardMarkup(append(arena, inline.InlineKeyboard...)...)
+		_, err := b.api.Send(msg)
+		if err == nil {
+			return
+		}
+		var apiErr *tgbotapi.Error
+		if !errors.As(err, &apiErr) || apiErr.Code != http.StatusBadRequest {
+			slog.Error("send telegram day message", "chat_id", chatID, "error", telegram.StripURL(err))
+			b.sendText(chatID, text, b.menu)
+			return
+		}
+		slog.Warn("telegram refused the arena buttons, sending without them",
+			"chat_id", chatID, "error", telegram.StripURL(err))
+	}
+	b.sendMarkdownWithInline(chatID, text, b.menu, inline)
 }
 
 func (b *Bot) handleTrainers(ctx context.Context, chatID int64, telegramUserID string) {

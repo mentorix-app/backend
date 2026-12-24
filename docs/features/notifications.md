@@ -1,11 +1,11 @@
 # Notifications
 
-**Status:** implemented (three events, iOS push with Telegram fallback, client settings API)  
-**Code:** `internal/notification/` (outbox, worker, push, settings API), `internal/apns/` (APNs client), `internal/telegramnotify/` (message texts and the Bot API call), `db/migrations/000040_notification_outbox.up.sql`, `db/migrations/000041_push_devices.up.sql`
+**Status:** implemented (six events, iOS push with Telegram fallback, client settings API)  
+**Code:** `internal/notification/` (outbox, worker, push, settings API, Arena events in `leaderboard.go`), `internal/apns/` (APNs client), `internal/telegramnotify/` (message texts, the Bot API call, app link buttons), `db/migrations/000040_notification_outbox.up.sql`, `db/migrations/000041_push_devices.up.sql`, `db/migrations/000043_leaderboard_reactions.up.sql`
 
 ## Purpose
 
-A client hears when a trainer assigns a program, updates it, or replies to a workout result. Each event is written to the `notification_outbox` table in the same transaction as the change that caused it. A worker in the API process sends the rows to the client's iPhone by push when the client has an active device, otherwise to Telegram. A client can switch each category off with the settings API. Devices are described in [push-devices.md](push-devices.md).
+A client hears when a trainer assigns a program, updates it, or replies to a workout result, and about the Arena: a new leaderboard, being overtaken, and fires on a result. Each event is written to the `notification_outbox` table in the same transaction as the change that caused it. A worker in the API process sends the rows to the client's iPhone by push when the client has an active device, otherwise to Telegram. A client can switch each category off with the settings API. Devices are described in [push-devices.md](push-devices.md).
 
 ## Events
 
@@ -14,11 +14,14 @@ A client hears when a trainer assigns a program, updates it, or replies to a wor
 | `program_assigned` | `program.Store.SetClientProgramAssignment`, inside the assignment transaction | `program_updates` | `program_assigned:<completion_cycle_id>` |
 | `program_synced` | `program.Store.SyncProgramAssignments`, one transaction per assignment, only when the update applied | `program_updates` | `program_synced:<assignment_id>:<version_id>` |
 | `trainer_reply` | `workoutcomment.Store.CreateComment`, in the transaction that saves the reply | `trainer_replies` | `trainer_reply:<comment_id>` |
+| `leaderboard_new` | `program.Store.SetBlockLeaderboard`, when a leaderboard is created; one row per participant | `leaderboard_new` | `leaderboard_new:<leaderboard_id>:<user_id>` |
+| `leaderboard_overtaken` | `leaderboard.Service.PutResult`, in the transaction of the result write | `leaderboard_overtaken` | none; at most one per 24 hours |
+| `leaderboard_reactions` | `leaderboard.Service.PutReaction`, when a fire is put on a result | `leaderboard_reactions` | `leaderboard_reactions:<result_id>:<due time in microseconds>` |
 
 - A request that fails before its commit writes no row, so nothing is sent for a change that did not happen.
 - The dedupe key is unique in the table. A second write of the same key does nothing while its row exists.
 - No row is written when a program is removed (`program_id: null`), when an invite is accepted, or when a sync skips an assignment.
-- The text is built when the row is sent, from current data. The leaderboard settings are stored and returned, and no event uses them yet.
+- The text is built when the row is sent, from current data. The Arena events, their timing, skip reasons and texts are in [leaderboard-notifications.md](leaderboard-notifications.md).
 
 ## Worker
 
@@ -27,7 +30,7 @@ One worker runs in each API process (`cmd/api`), started with the server. Each p
 1. Writes the marks that failed earlier (see [Delivery guarantees](#delivery-guarantees)).
 2. Expires and prunes rows (see [Retention](#retention)), with or without a sender.
 3. Stops here when neither channel is ready: each is absent (no `BOT_TOKEN` for Telegram, no APNs key for push) or paused.
-4. Claims the oldest due row and handles it. After a claim, the next pass runs at once; otherwise the worker waits 2 seconds. A row whose channel is paused goes back without using an attempt.
+4. Claims the oldest due row and handles it. After a claim, the next pass runs at once; otherwise the worker waits 2 seconds. A row whose channel is paused, or whose fire message is not due yet, goes back without using an attempt.
 
 ### Claim and send
 
@@ -41,13 +44,14 @@ Before sending, the worker checks, in order:
    - `program_assigned`: the assignment still belongs to the client with the same completion cycle (`assignment changed`).
    - `program_synced`: the assignment still belongs to the client and points at the row's version (`assignment changed`). A later sync has its own row, so an older one is skipped.
    - `trainer_reply`: the comment still exists and belongs to the client (`comment deleted`).
+   - The Arena events: see [leaderboard-notifications.md](leaderboard-notifications.md).
 
 ### Channel choice
 
 The channel is chosen per attempt, from the devices and the Telegram sign-in read before the send.
 
 - **Push** when APNs is configured and the client has at least one device seen in the last 30 days. The message goes to up to five of them, the most recently seen first, all at once.
-- **Telegram** when push is not used and the client has a Telegram sign-in. Telegram also takes the message when Apple refuses it for our own settings and no device may have received it (see [APNs answers](#apns-answers)).
+- **Telegram** when push is not used and the client has a Telegram sign-in. Telegram also takes the message when Apple refuses it for our own settings and no device may have received it (see [APNs answers](#apns-answers)). Telegram messages are sent with link previews off.
 
 Without `BOT_TOKEN`, only push is sent. A row for a client with a Telegram sign-in and no active device waits and expires as `skipped`, reason `expired`.
 
@@ -56,6 +60,7 @@ Without `BOT_TOKEN`, only push is sent. A row for a client with a Telegram sign-
 | Result | Row ends as | What happens next |
 | --- | --- | --- |
 | Telegram accepts the message | `sent`, channel `telegram`, `sent_at` set | nothing |
+| Telegram answers 400 to a message with a link button | the message is sent once more without the button; that send decides the row, as below | nothing else |
 | Telegram answers 400 or 403 (chat gone, bot blocked) | `failed`, reason `telegram 400` or `telegram 403` | nothing, no retry; when the message went to Telegram because of an APNs refusal, the row is retried instead |
 | Telegram answers 429 | stays `pending` | retried at `retry_after` (1 second if missing); Telegram is left alone until then, in this process |
 | Other Telegram error, timeout, network error | stays `pending` | retried with backoff |
@@ -103,27 +108,22 @@ A restart or a failed send does not lose a message, but a message can arrive twi
 
 ## When a row is skipped instead of sent
 
-A `skipped` row is final.
-
-- The category was off when the row came due. Settings are read at send time: switching a category off skips its pending rows when they come due, and switching it on again does not send rows already skipped.
-- The client has no active device and no Telegram sign-in.
-- The event no longer holds for the recipient (see the checks above).
-- The row expired (see Retention).
+A `skipped` row is final, except a `leaderboard_overtaken` row that a later event queues again ([leaderboard-notifications.md](leaderboard-notifications.md#timing)). A skip is written only while the payload is still the one the row was claimed with; otherwise the row is claimed again when its lease ends. The reasons are: the category was off when the row came due; the client has no active device and no Telegram sign-in; the event no longer holds for the recipient (see the checks above); or the row expired (see Retention). Settings are read at send time: switching a category off skips its pending rows when they come due, and switching it on again does not send rows already skipped.
 
 ## Retention
 
-- `program_assigned` and `program_synced` rows expire 48 hours after `created_at`; `trainer_reply` rows after 7 days. An expired `pending` row becomes `skipped`, reason `expired`. Expiry is checked when a row is due, so a row waiting for a retry expires at its next due time, at most 1 hour late.
+- `program_assigned`, `program_synced` and `leaderboard_overtaken` rows expire 48 hours after `created_at`; `leaderboard_new` and `leaderboard_reactions` rows 49 hours after it, so a message due up to an hour later is not expired early; `trainer_reply` rows after 7 days. An expired `pending` row becomes `skipped`, reason `expired`. Expiry is checked when a row is due, so a row waiting for a retry expires at its next due time, at most 1 hour late.
 - Finished rows (`sent`, `skipped`, `failed`) are deleted 30 days after `created_at`. The worker does this itself, at most once an hour. The janitor does not touch the table.
 
 ## What a push contains
 
-- The alert text is in English when the device locale starts with `en`, and in Russian otherwise. A program event shows the program name, cut to 100 characters, after a short phrase that says whether the program is new or updated. A trainer reply shows the trainer's name, cut to 100 characters, and says that the trainer replied to a workout. A generic word stands in for a missing name.
-- The payload has the alert, the sound `default`, the event type, a route in the app (`/trainers/{trainer_id}` for program events, `/completions/{completion_id}` for replies) and the ids the route needs.
-- The push leaves out training results, week and day numbers, the reply and comment text, program content, the Telegram chat id and every token. The Telegram message keeps the full text.
+- The alert text is in English when the device locale starts with `en`, and in Russian otherwise. A program event shows the program name, cut to 100 characters, after a short phrase that says whether the program is new or updated. A trainer reply shows the trainer's name, cut to 100 characters, and says that the trainer replied to a workout. A generic word stands in for a missing name. Arena alerts are in [leaderboard-notifications.md](leaderboard-notifications.md).
+- The payload has the alert, the sound `default`, the event type, a route in the app (`/trainers/{trainer_id}` for program events, `/completions/{completion_id}` for replies, `/arena/{leaderboard_id}` for Arena events) and the ids the route needs.
+- The push leaves out training results, scores and notes, week and day numbers, the reply and comment text, program content, the Telegram chat id and every token. The Telegram message keeps the full text.
 
 ## Payload
 
-The outbox payload holds ids only. `last_error` holds a short reason code, never text, names, results, comments, tokens or chat ids. The chat id is the client's Telegram sign-in, read from `auth_identities` at send time.
+The outbox payload holds ids only, and for a fire message its time window. `last_error` holds a short reason code, never text, names, results, comments, tokens or chat ids. The chat id is the client's Telegram sign-in, read from `auth_identities` at send time.
 
 ## Settings
 

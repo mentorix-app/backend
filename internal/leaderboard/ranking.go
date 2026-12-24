@@ -103,6 +103,7 @@ func buildListItem(p participation, rows []standing, viewer uuid.UUID, avatarURL
 	}
 	rank, score := me.Rank, me.Result.Score
 	item.MyStatus, item.MyRank, item.MyScore = MyStatusSubmitted, &rank, &score
+	item.MyReactionsCount = me.Result.ReactionsCount
 	results := ranked(rows)
 	for _, s := range results[:min(len(results), topSize)] {
 		item.Top = append(item.Top, TopEntry{
@@ -136,6 +137,7 @@ func buildRanking(p participation, rows []standing, viewer uuid.UUID, avatarURL 
 		out.Entries = append(out.Entries, Entry{
 			Rank: s.Rank, ResultID: s.Result.ID, UserID: s.UserID, DisplayName: s.DisplayName,
 			AvatarURL: avatarURL.of(s), Score: s.Result.Score, IsMe: s.UserID == viewer,
+			ReactionsCount: s.Result.ReactionsCount, ReactedByMe: s.Result.ReactedByMe,
 		})
 	}
 	return out
@@ -169,4 +171,28 @@ func planWrite(p participation, stored *storedResult, req ResultRequest) (bool, 
 	same := stored != nil && stored.Note == req.Note && stored.Score.IsCapped == req.IsCapped &&
 		maps.Equal(stored.Score.values(), req.values())
 	return !same, nil
+}
+
+// overtaken returns the athletes a result write of writer moved to a worse place, in the
+// order of after. Only those the writer now ranks above count: a place lost to a change of
+// participants between the two reads is not the writer's doing.
+func overtaken(before, after []standing, writer uuid.UUID) []uuid.UUID {
+	me, ok := find(after, writer)
+	if !ok || me.Result == nil {
+		return nil
+	}
+	was := make(map[uuid.UUID]int, len(before))
+	for _, s := range before {
+		if s.Result != nil {
+			was[s.UserID] = s.Rank
+		}
+	}
+	var out []uuid.UUID
+	for _, s := range after {
+		rank, ranked := was[s.UserID]
+		if ranked && s.Result != nil && s.Rank > rank && s.Rank > me.Rank {
+			out = append(out, s.UserID)
+		}
+	}
+	return out
 }

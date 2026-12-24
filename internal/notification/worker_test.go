@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 
 	"mentorix-backend/internal/db/pgconv"
 	"mentorix-backend/internal/db/sqlc"
+	"mentorix-backend/internal/telegramnotify"
 )
 
 // fakeStore is an in-memory outbox: it hands out queued rows in order and records how
@@ -58,6 +60,29 @@ type fakeStore struct {
 	deviceQuery  []sqlc.ListActivePushDevicesParams
 	deletedDead  []sqlc.DeleteDeadPushDeviceParams
 	deleteDevErr error
+
+	board        sqlc.GetLeaderboardNoticeRow
+	boardErr     error
+	standings    []sqlc.ListLeaderboardNoticeStandingsRow
+	standingsErr error
+	fires        newFires
+	firesErr     error
+	fireQueries  []fireWindow
+}
+
+func (f *fakeStore) GetLeaderboardNotice(context.Context, sqlc.GetLeaderboardNoticeParams) (sqlc.GetLeaderboardNoticeRow, error) {
+	return f.board, f.boardErr
+}
+
+func (f *fakeStore) ListLeaderboardNoticeStandings(context.Context, sqlc.ListLeaderboardNoticeStandingsParams) ([]sqlc.ListLeaderboardNoticeStandingsRow, error) {
+	return f.standings, f.standingsErr
+}
+
+func (f *fakeStore) NewFires(_ context.Context, w fireWindow) (newFires, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fireQueries = append(f.fireQueries, w)
+	return f.fires, f.firesErr
 }
 
 func (f *fakeStore) ListActivePushDevices(_ context.Context, arg sqlc.ListActivePushDevicesParams) ([]sqlc.ListActivePushDevicesRow, error) {
@@ -208,8 +233,9 @@ func (f *fakeStore) GetTrainerReplyNotice(context.Context, sqlc.GetTrainerReplyN
 }
 
 type sentMessage struct {
-	chatID int64
-	text   string
+	chatID  int64
+	text    string
+	buttons []telegramnotify.LinkButton
 }
 
 type fakeSender struct {
@@ -220,7 +246,7 @@ type fakeSender struct {
 	calls int
 }
 
-func (s *fakeSender) SendMessage(ctx context.Context, chatID int64, text string) error {
+func (s *fakeSender) SendMessage(ctx context.Context, chatID int64, text string, buttons ...telegramnotify.LinkButton) error {
 	s.mu.Lock()
 	s.calls++
 	call, send := s.calls, s.send
@@ -232,7 +258,7 @@ func (s *fakeSender) SendMessage(ctx context.Context, chatID int64, text string)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.messages = append(s.messages, sentMessage{chatID, text})
+	s.messages = append(s.messages, sentMessage{chatID, text, buttons})
 	return nil
 }
 
@@ -350,7 +376,7 @@ func TestWorker_sendsEachEventWithTodaysText(t *testing.T) {
 				t.Fatal("no row was claimed")
 			}
 
-			if want := []sentMessage{{987654321, tt.want}}; !slices.Equal(h.sender.messages, want) {
+			if want := []sentMessage{{chatID: 987654321, text: tt.want}}; !reflect.DeepEqual(h.sender.messages, want) {
 				t.Fatalf("messages = %+v", h.sender.messages)
 			}
 			if len(h.store.sent) != 1 || h.store.sent[0].ID != row.ID || *h.store.sent[0].Channel != "telegram" ||
@@ -608,7 +634,7 @@ func TestWorker_expiresAndPrunes(t *testing.T) {
 	h.now = testNow.Add(time.Hour)
 	h.runOnce(t)
 
-	want := sqlc.ExpireNotificationsParams{Now: testNow, ProgramCutoff: testNow.Add(-48 * time.Hour), ReplyCutoff: testNow.Add(-7 * 24 * time.Hour)}
+	want := sqlc.ExpireNotificationsParams{Now: testNow, ProgramCutoff: testNow.Add(-48 * time.Hour), DelayedCutoff: testNow.Add(-49 * time.Hour), ReplyCutoff: testNow.Add(-7 * 24 * time.Hour)}
 	if len(h.store.expired) != 3 || h.store.expired[0] != want {
 		t.Fatalf("expired = %+v", h.store.expired)
 	}

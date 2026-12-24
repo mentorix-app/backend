@@ -49,6 +49,7 @@ type fakeWorkoutStore struct {
 	exists     bool
 	complete   error
 	insertions int
+	snapshot   []byte
 }
 
 func (f *fakeWorkoutStore) Exists(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
@@ -65,6 +66,7 @@ func (f *fakeWorkoutStore) Insert(_ context.Context, c workoutcompletion.Complet
 		return workoutcompletion.Completion{}, f.complete
 	}
 	f.insertions++
+	f.snapshot = c.DaySnapshot
 	c.ID = uuid.New()
 	return c, nil
 }

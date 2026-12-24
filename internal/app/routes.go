@@ -121,7 +121,7 @@ func Mount(e *echo.Echo, d Deps) Result {
 		if cfg.BotToken != "" {
 			sender = telegramnotify.NewSender(cfg.BotToken)
 		}
-		var opts []notification.Option
+		opts := []notification.Option{notification.WithAppLinkBase(cfg.AppLinkBaseURL)}
 		if cfg.APNSPrivateKey != nil {
 			opts = append(opts, notification.WithPush(apns.NewClient(cfg.APNSTeamID, cfg.APNSKeyID, cfg.APNSPrivateKey)))
 		}

@@ -11,12 +11,13 @@ SELECT count(*)
 FROM mentorix.program_block_leaderboard_results
 WHERE program_block_leaderboard_id = $1;
 
--- name: InsertProgramBlockLeaderboard :exec
+-- name: InsertProgramBlockLeaderboard :one
 INSERT INTO mentorix.program_block_leaderboards (program_id, block_key, title, score_type, created_by, modified_by)
 VALUES (
   sqlc.arg('program_id'), sqlc.arg('block_key'), sqlc.arg('title'), sqlc.arg('score_type'),
   sqlc.arg('user_id'), sqlc.arg('user_id')
-);
+)
+RETURNING id;
 
 -- name: UpdateProgramBlockLeaderboard :exec
 -- Saving the settings also switches the leaderboard on.
@@ -222,6 +223,13 @@ SELECT
   r.created_at AS submitted_at,
   r.modified_at,
   rv.version_number,
+  (SELECT count(*) FROM mentorix.program_block_leaderboard_result_reactions x
+   WHERE x.program_block_leaderboard_result_id = r.id AND x.removed_at IS NULL)::int AS reactions_count,
+  EXISTS (
+    SELECT 1 FROM mentorix.program_block_leaderboard_result_reactions x
+    WHERE x.program_block_leaderboard_result_id = r.id AND x.user_id = sqlc.arg('viewer_user_id')::uuid
+      AND x.removed_at IS NULL
+  ) AS reacted_by_me,
   (RANK() OVER (
     PARTITION BY p.program_block_leaderboard_id, (r.id IS NULL)
     ORDER BY r.rank_value
@@ -302,6 +310,85 @@ ON CONFLICT (program_block_leaderboard_id, client_user_id) DO UPDATE SET
 DELETE FROM mentorix.program_block_leaderboard_results
 WHERE program_block_leaderboard_id = $1 AND client_user_id = $2;
 
+-- Reactions. The transaction locks the two user rows (key share, in id order), then the
+-- result row. It takes no leaderboard lock.
+
+-- name: GetLeaderboardResultOwner :one
+SELECT program_block_leaderboard_id, client_user_id
+FROM mentorix.program_block_leaderboard_results
+WHERE id = $1;
+
+-- name: ListLeaderboardParticipantsAmong :many
+-- Which of the users take part in the leaderboard, while it is on.
+SELECT p.client_user_id
+FROM mentorix.program_block_leaderboard_participants p
+JOIN mentorix.program_block_leaderboards l
+  ON l.id = p.program_block_leaderboard_id AND l.disabled_at IS NULL
+WHERE p.program_block_leaderboard_id = sqlc.arg('leaderboard_id')
+  AND p.client_user_id = ANY(sqlc.arg('user_ids')::uuid[]);
+
+-- name: HasLeaderboardResult :one
+SELECT EXISTS (
+  SELECT 1 FROM mentorix.program_block_leaderboard_results
+  WHERE program_block_leaderboard_id = $1 AND client_user_id = $2
+);
+
+-- name: LockUsersForKeyShare :many
+-- In id order, the order the Telegram link merge locks two users in.
+SELECT id
+FROM mentorix.users
+WHERE id = ANY(sqlc.arg('user_ids')::uuid[])
+ORDER BY id
+FOR KEY SHARE;
+
+-- name: LockLeaderboardResultForReaction :one
+-- Serializes the reactions on one result, and with them its notification time.
+SELECT reactions_notify_at
+FROM mentorix.program_block_leaderboard_results
+WHERE id = $1
+FOR NO KEY UPDATE;
+
+-- name: InsertLeaderboardReaction :execrows
+INSERT INTO mentorix.program_block_leaderboard_result_reactions (
+  program_block_leaderboard_result_id, user_id, created_at
+) VALUES (sqlc.arg('result_id'), sqlc.arg('user_id'), sqlc.arg('created_at'))
+ON CONFLICT (program_block_leaderboard_result_id, user_id) DO NOTHING;
+
+-- name: RestoreLeaderboardReaction :exec
+-- Puts a removed reaction back as it was: created_at stays, so no message counts it again.
+UPDATE mentorix.program_block_leaderboard_result_reactions
+SET removed_at = NULL
+WHERE program_block_leaderboard_result_id = sqlc.arg('result_id') AND user_id = sqlc.arg('user_id')
+  AND removed_at IS NOT NULL;
+
+-- name: DeleteUnannouncedLeaderboardReaction :exec
+-- since is where the window of the waiting message starts: an older reaction was in an
+-- earlier message.
+DELETE FROM mentorix.program_block_leaderboard_result_reactions
+WHERE program_block_leaderboard_result_id = sqlc.arg('result_id') AND user_id = sqlc.arg('user_id')
+  AND removed_at IS NULL
+  AND created_at >= sqlc.arg('since')::timestamptz;
+
+-- name: RemoveLeaderboardReaction :exec
+UPDATE mentorix.program_block_leaderboard_result_reactions
+SET removed_at = sqlc.arg('removed_at')::timestamptz
+WHERE program_block_leaderboard_result_id = sqlc.arg('result_id') AND user_id = sqlc.arg('user_id')
+  AND removed_at IS NULL;
+
+-- name: GetLeaderboardReactionState :one
+SELECT
+  count(*)::int AS reactions_count,
+  COALESCE(bool_or(user_id = sqlc.arg('user_id')::uuid), false)::boolean AS reacted_by_me
+FROM mentorix.program_block_leaderboard_result_reactions
+WHERE program_block_leaderboard_result_id = sqlc.arg('result_id')
+  AND removed_at IS NULL;
+
+-- name: SetLeaderboardResultReactionsNotifyAt :exec
+-- modified_at stays: it is the time of the athlete's own change.
+UPDATE mentorix.program_block_leaderboard_results
+SET reactions_notify_at = sqlc.arg('notify_at')::timestamptz
+WHERE id = sqlc.arg('id');
+
 -- Trainer reads.
 
 -- name: TrainerOwnsProgram :one
@@ -363,7 +450,9 @@ SELECT
   r.note,
   r.created_at AS submitted_at,
   r.modified_at,
-  rv.version_number
+  rv.version_number,
+  (SELECT count(*) FROM mentorix.program_block_leaderboard_result_reactions x
+   WHERE x.program_block_leaderboard_result_id = r.id AND x.removed_at IS NULL)::int AS reactions_count
 FROM mentorix.program_block_leaderboard_results r
 JOIN mentorix.users u ON u.id = r.client_user_id
 LEFT JOIN mentorix.user_avatars ua ON ua.user_id = u.id

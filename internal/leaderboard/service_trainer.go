@@ -37,7 +37,7 @@ func (s *Service) trainerBoards(
 	for _, b := range boards {
 		ids = append(ids, pgconv.FromPGUUID(b.ID))
 	}
-	rows, err := standings(ctx, s.store.q, ids)
+	rows, err := standings(ctx, s.store.q, uuid.Nil, ids)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -115,6 +115,7 @@ func (s *Service) TrainerRanking(ctx context.Context, trainerUserID, programID, 
 				},
 				Note: r.Note, VersionNumber: intPtr(r.VersionNumber),
 				SubmittedAt: r.SubmittedAt.UTC(), ModifiedAt: r.ModifiedAt.UTC(),
+				ReactionsCount: int(r.ReactionsCount),
 			},
 		}, nil))
 	}
@@ -133,6 +134,6 @@ func (s *Service) trainerEntry(p standing, rank *int) TrainerEntry {
 	return TrainerEntry{
 		Rank: rank, ResultID: r.ID, UserID: p.UserID, DisplayName: p.DisplayName, AvatarURL: s.avatarURL.of(p),
 		Score: r.Score, Note: r.Note, SubmittedAt: r.SubmittedAt, ModifiedAt: r.ModifiedAt,
-		VersionNumber: r.VersionNumber, IsParticipant: rank != nil,
+		VersionNumber: r.VersionNumber, IsParticipant: rank != nil, ReactionsCount: r.ReactionsCount,
 	}
 }

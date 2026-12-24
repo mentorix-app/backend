@@ -72,7 +72,7 @@ Stage: files not used, all from Render.
 | Source | Destination |
 | --- | --- |
 | `render.yaml` | stage links + cookie/proxy + `BOT_WEBHOOK_URL`; `ipAllowList` for DB and Key Value open to `0.0.0.0/0` for local tools |
-| Dashboard `sync: false` | `JWT_SECRET`, `BOT_*`, `BFF_SHARED_SECRET`, `TELEGRAM_BOT_USERNAME`, `CORS_ALLOW_ORIGINS`, `TRAINER_INVITE_TTL_DAYS`, `CLIENT_ANALYTICS_PAGE_URL` |
+| Dashboard `sync: false` | `JWT_SECRET`, `BOT_*`, `BFF_SHARED_SECRET`, `TELEGRAM_BOT_USERNAME`, `CORS_ALLOW_ORIGINS`, `TRAINER_INVITE_TTL_DAYS`, `CLIENT_ANALYTICS_PAGE_URL`, `APP_LINK_BASE_URL` |
 
 Variables added to `render.yaml` with `sync: false` do not appear in Dashboard automatically — set them manually (Environment → Add).
 
@@ -83,6 +83,8 @@ Variables added to `render.yaml` with `sync: false` do not appear in Dashboard a
 The last three sign the Apple client secret for the revocation in `DELETE /auth/me`. Set all three or none; a partial set stops the start. `APPLE_TEAM_ID` and `APPLE_KEY_ID` are 10 characters of `A-Z` and `0-9`. `APPLE_PRIVATE_KEY` is the text of the `.p8` file (PKCS#8, curve P-256); it may be stored on one line with `\n` for the line breaks. The key goes into the Dashboard only, never into the repository or a chat, and no error text repeats any part of it. Without them an account with an Apple sign-in answers `503` on `DELETE /auth/me`; other accounts are deleted as usual.
 
 `APNS_TEAM_ID`, `APNS_KEY_ID` and `APNS_PRIVATE_KEY` sign the provider token for iOS push ([push-devices.md](features/push-devices.md)). They follow the rules of the Apple values above: all three or none, a partial set or a bad value stops the start, and the key is the PEM text of the `.p8` file (PKCS#8, curve P-256), with real line breaks or on one line with each break written as `\n`. With none set, push is off: device registrations are still accepted and stored, and every notification goes to Telegram. Removing all three turns push off at the next start, and setting them again turns it on. The key goes into the Dashboard only, never into the repository or a chat, and no error text repeats any part of it.
+
+`APP_LINK_BASE_URL` is the base of the pages that open the app: the Telegram Arena messages and the bot's day message link to `<base>/open/arena/<leaderboard_id>`. Empty leaves the buttons out. It must be an absolute `https` URL without a query, fragment or user name, otherwise startup stops. Set it only once those pages exist.
 
 `TRUSTED_PROXY_CIDRS` decides which address counts as the client's: rate limit keys and `remote_ip` in the request log use it, unless the dashboard's server forwards the browser address with the shared secret (see `BFF_SHARED_SECRET` below). It is a comma-separated list of CIDRs, single IPs and the keywords `private`, `loopback` and `cloudflare`; empty means the TCP peer. With CIDRs or `private`, the server walks `X-Forwarded-For` from the right and takes the first untrusted hop. `cloudflare` adds one step: when that hop is a Cloudflare edge address (ranges copied into `internal/http/cloudflare.go`, with the date), the client is the `CF-Connecting-IP` header, which Cloudflare sets itself. A missing or invalid header, or a hop outside the list, keeps the hop. Stage sits behind Cloudflare and Render's proxy, so it uses `private,cloudflare`. Cloudflare ranges are not added to the walk because a Cloudflare Worker reaches the origin from them with an `X-Forwarded-For` of its own choosing.
 

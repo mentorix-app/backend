@@ -56,7 +56,7 @@ program_versions → program_version_weeks → program_version_week_days
 program_assignments
 program_block_clients — per-client visibility rule, keyed by `block_key` (not FK to
   `…_blocks.id`); `block_key` lives on both block trees above and survives publish
-program_block_leaderboards: the Arena of a block, keyed by `block_key` like `program_block_clients`; results in `program_block_leaderboard_results`
+program_block_leaderboards: the Arena of a block, keyed by `block_key` like `program_block_clients`; results in `program_block_leaderboard_results`; fires on a result in `program_block_leaderboard_result_reactions`
 ```
 
 ## Workflow
