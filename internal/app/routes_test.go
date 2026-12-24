@@ -241,6 +241,8 @@ func TestMount_servesTheClientAppRoutesBehindTheToken(t *testing.T) {
 		{http.MethodDelete, "/client/stickers/2026-12-09", "DELETE /client/stickers/:date"},
 		{http.MethodGet, "/client/notification-settings", "GET /client/notification-settings"},
 		{http.MethodPut, "/client/notification-settings", "PUT /client/notification-settings"},
+		{http.MethodPut, "/client/push-devices/6f1f2a3b-4c5d-6e7f-8a9b-0c1d2e3f4a5b", "PUT /client/push-devices/:installation_id"},
+		{http.MethodDelete, "/client/push-devices/6f1f2a3b-4c5d-6e7f-8a9b-0c1d2e3f4a5b", "DELETE /client/push-devices/:installation_id"},
 	} {
 		if !slices.Contains(routeSet(e), rt.route) {
 			t.Errorf("%s is not mounted; routes: %v", rt.route, routeSet(e))

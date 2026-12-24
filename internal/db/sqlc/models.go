@@ -332,6 +332,19 @@ type MentorixUserNotificationSetting struct {
 	ModifiedAt           time.Time   `json:"modified_at"`
 }
 
+type MentorixUserPushDevice struct {
+	ID              pgtype.UUID `json:"id"`
+	UserID          pgtype.UUID `json:"user_id"`
+	InstallationID  pgtype.UUID `json:"installation_id"`
+	Platform        string      `json:"platform"`
+	ApnsEnvironment string      `json:"apns_environment"`
+	PushToken       string      `json:"push_token"`
+	AppVersion      string      `json:"app_version"`
+	Locale          string      `json:"locale"`
+	CreatedAt       time.Time   `json:"created_at"`
+	LastSeenAt      time.Time   `json:"last_seen_at"`
+}
+
 type MentorixUserRole struct {
 	UserID    pgtype.UUID `json:"user_id"`
 	Role      string      `json:"role"`

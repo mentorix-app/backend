@@ -12,6 +12,7 @@ import (
 
 	"mentorix-backend/internal/admin"
 	"mentorix-backend/internal/analytics"
+	"mentorix-backend/internal/apns"
 	"mentorix-backend/internal/appconfig"
 	"mentorix-backend/internal/auth"
 	"mentorix-backend/internal/avatar"
@@ -46,7 +47,7 @@ type Deps struct {
 // Result carries what the caller needs after mounting.
 type Result struct {
 	// Worker is non-nil whenever a database is configured. It sends nothing without a
-	// bot token. Mount does not start it: the server does, and closes it on shutdown.
+	// bot token or APNs settings. Mount does not start it: the server does, and closes it on shutdown.
 	Worker *notification.Worker
 	// TrainerClient is non-nil whenever the database-backed routes are mounted.
 	TrainerClient *trainerclient.Service
@@ -119,7 +120,11 @@ func Mount(e *echo.Echo, d Deps) Result {
 		if cfg.BotToken != "" {
 			sender = telegramnotify.NewSender(cfg.BotToken)
 		}
-		res.Worker = notification.NewWorker(pool, sender, d.Logger)
+		var opts []notification.Option
+		if cfg.APNSPrivateKey != nil {
+			opts = append(opts, notification.WithPush(apns.NewClient(cfg.APNSTeamID, cfg.APNSKeyID, cfg.APNSPrivateKey)))
+		}
+		res.Worker = notification.NewWorker(pool, sender, d.Logger, opts...)
 	}
 	progSvc := program.NewService(pool)
 
@@ -146,6 +151,7 @@ func Mount(e *echo.Echo, d Deps) Result {
 	clientcompletion.NewHandlers(clientcompletion.NewService(pool), cfg.JWTSecret).Mount(e)
 	clientsticker.NewHandlers(clientsticker.NewService(pool), cfg.JWTSecret).Mount(e)
 	notification.NewHandlers(notification.NewSettingsService(pool), cfg.JWTSecret).Mount(e)
+	notification.NewDeviceHandlers(notification.NewDeviceService(pool), cfg.JWTSecret).Mount(e)
 
 	avatarSvc := avatar.NewService(pool, cfg.JWTSecret)
 	avatarhttp.NewHandlers(avatarSvc, cfg.JWTSecret, cfg.BotToken, telegram.HTTPClient).Mount(e)

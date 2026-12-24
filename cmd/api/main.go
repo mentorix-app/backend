@@ -107,7 +107,7 @@ func main() {
 	worker := mounted.Worker
 	if worker != nil {
 		if !worker.Sends() {
-			logger.Info("telegram bot token not configured; notifications are queued and expire unsent")
+			logger.Info("neither telegram nor apns configured; notifications are queued and expire unsent")
 		}
 		// Claims stop when lifetimeCtx is cancelled, at the start of the shutdown.
 		worker.Start(lifetimeCtx)

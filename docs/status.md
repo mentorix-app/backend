@@ -24,6 +24,7 @@ Lists only **implemented** features, aligned with code. Plans are added as work 
 | Trainer-to-client invites (Telegram deep link; the app accepts the same invite with `POST /client/invites/accept` and lists its trainers with `GET /client/trainers`) | [features/trainer-invites.md](features/trainer-invites.md) |
 | Telegram bot: /start, accept, menu, program, mark workouts, push (phases 1 to 5) | [features/telegram-bot.md](features/telegram-bot.md), [features/workout-completions.md](features/workout-completions.md) |
 | Notifications: outbox written with each change, background sender with retries and expiry, client settings per category (`GET`/`PUT /client/notification-settings`) | [features/notifications.md](features/notifications.md) |
+| iOS push: device registration (`PUT`/`DELETE /client/push-devices/{installation_id}`), APNs sender with Telegram as the fallback | [features/push-devices.md](features/push-devices.md), [features/notifications.md](features/notifications.md) |
 | Mark program days (day_key, cycle, completion log) | [features/workout-completions.md](features/workout-completions.md) |
 | Trainer analytics (client: progress/activity/feed; programs: aggregates, drop-off, week matrix) | [features/trainer-analytics.md](features/trainer-analytics.md) |
 | Client stats page signed from Telegram (`GET /client/analytics`, button «📊 Статистика») | [features/client-analytics.md](features/client-analytics.md) |
@@ -40,5 +41,5 @@ Lists only **implemented** features, aligned with code. Plans are added as work 
 | Render stage (Blueprint) | [environments.md](environments.md), [`render.yaml`](../render.yaml) |
 | Garbage cleanup (one-row assignments, auto version purge, orphaned block visibility rules, invites, stale Redis, janitor) | [features/garbage-cleanup.md](features/garbage-cleanup.md) |
 
-_Migrations: version 40 (`./scripts/migrate-check.sh`)._
+_Migrations: version 41 (`./scripts/migrate-check.sh`)._
 

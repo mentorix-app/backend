@@ -25,7 +25,8 @@
 | [features/trainer-clients.md](features/trainer-clients.md) | Program assignment to client |
 | [features/trainer-invites.md](features/trainer-invites.md) | Trainer-to-client invites (Telegram) |
 | [features/telegram-bot.md](features/telegram-bot.md) | Telegram bot for clients |
-| [features/notifications.md](features/notifications.md) | Notification outbox, sender, retries, client settings |
+| [features/notifications.md](features/notifications.md) | Notification outbox, channel choice (push or Telegram), retries, client settings |
+| [features/push-devices.md](features/push-devices.md) | iPhone push devices: registration, lifecycle, APNs sender |
 | [features/client-app.md](features/client-app.md) | Client app: program, workout marks, stats |
 | [features/client-stickers.md](features/client-stickers.md) | Client day stickers: a personal note per calendar day |
 | [features/user-avatar.md](features/user-avatar.md) | Profile photo: upload, signed photo links, Telegram fallback |

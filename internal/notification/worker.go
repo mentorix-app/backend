@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"mentorix-backend/internal/apns"
 	"mentorix-backend/internal/db/pgconv"
 	"mentorix-backend/internal/db/sqlc"
 	"mentorix-backend/internal/telegramnotify"
@@ -50,6 +51,7 @@ type workerStore interface {
 	MarkNotificationSent(ctx context.Context, arg sqlc.MarkNotificationSentParams) (int64, error)
 	FinishNotification(ctx context.Context, arg sqlc.FinishNotificationParams) (int64, error)
 	RetryNotification(ctx context.Context, arg sqlc.RetryNotificationParams) (int64, error)
+	DeferNotification(ctx context.Context, arg sqlc.DeferNotificationParams) (int64, error)
 	ExpireNotifications(ctx context.Context, arg sqlc.ExpireNotificationsParams) (int64, error)
 	PruneNotifications(ctx context.Context, createdAt time.Time) (int64, error)
 	GetNotificationSettings(ctx context.Context, userID pgtype.UUID) (sqlc.GetNotificationSettingsRow, error)
@@ -57,6 +59,18 @@ type workerStore interface {
 	GetTrainerDisplayNameByTrainerID(ctx context.Context, id pgtype.UUID) (string, error)
 	GetProgramAssignmentNotice(ctx context.Context, arg sqlc.GetProgramAssignmentNoticeParams) (sqlc.GetProgramAssignmentNoticeRow, error)
 	GetTrainerReplyNotice(ctx context.Context, arg sqlc.GetTrainerReplyNoticeParams) (sqlc.GetTrainerReplyNoticeRow, error)
+	ListActivePushDevices(ctx context.Context, arg sqlc.ListActivePushDevicesParams) ([]sqlc.ListActivePushDevicesRow, error)
+	DeleteDeadPushDevice(ctx context.Context, arg sqlc.DeleteDeadPushDeviceParams) (int64, error)
+}
+
+// PushSender sends one iOS notification; *apns.Client is one.
+type PushSender interface {
+	Push(ctx context.Context, n apns.Notification) (apns.Response, error)
+}
+
+// WithPush turns on iOS push. Without it every notification goes to Telegram.
+func WithPush(push PushSender) Option {
+	return func(w *Worker) { w.push = push }
 }
 
 // Worker sends the queued notifications, one at a time. It holds no database connection
@@ -72,13 +86,15 @@ type workerStore interface {
 type Worker struct {
 	store    workerStore
 	sender   telegramnotify.Sender
+	push     PushSender // nil when APNs is not configured
 	log      *slog.Logger
 	now      func() time.Time
 	interval time.Duration
 
-	lastPrune   time.Time
-	pausedUntil time.Time // Telegram asked the whole sender to wait
-	// unmarked holds the messages Telegram accepted whose rows do not say so yet. Such a
+	lastPrune       time.Time
+	pausedUntil     time.Time // Telegram is left alone until then
+	pushPausedUntil time.Time // APNs did not answer
+	// unmarked holds the messages a channel accepted whose rows do not say so yet. Such a
 	// row is never sent again by this process.
 	unmarked map[pgtype.UUID]*unmarked
 
@@ -89,8 +105,9 @@ type Worker struct {
 }
 
 type unmarked struct {
-	row    sqlc.ClaimNotificationRow
-	sentAt time.Time
+	row     sqlc.ClaimNotificationRow
+	channel string
+	sentAt  time.Time
 	// refused means the fence matched nothing: the claim no longer holds the row, so
 	// there is no point in writing again until the row is claimed once more.
 	refused bool
@@ -104,8 +121,8 @@ func WithClock(now func() time.Time) Option {
 	return func(w *Worker) { w.now = now }
 }
 
-// NewWorker builds the worker. With a nil sender nothing is claimed or sent: rows wait
-// until they expire.
+// NewWorker builds the worker. sender is Telegram, nil without a bot token. Without it and
+// without WithPush nothing is claimed or sent: rows wait until they expire.
 func NewWorker(pool *pgxpool.Pool, sender telegramnotify.Sender, log *slog.Logger, opts ...Option) *Worker {
 	return newWorker(sqlc.New(pool), sender, log, opts...)
 }
@@ -123,7 +140,7 @@ func newWorker(store workerStore, sender telegramnotify.Sender, log *slog.Logger
 }
 
 // Sends reports whether the worker has a channel to send through.
-func (w *Worker) Sends() bool { return w.sender != nil }
+func (w *Worker) Sends() bool { return w.sender != nil || w.push != nil }
 
 // Start runs the worker until ctx is done or Close is called. Ending ctx stops further
 // claims; it does not cancel the message being sent.
@@ -216,7 +233,10 @@ func (w *Worker) runOnce(ctx context.Context, stopping func() bool) (bool, error
 	w.housekeep(ctx, w.now())
 	// The lease starts here, after the housekeeping.
 	now := w.now()
-	if stopping() || w.sender == nil || now.Before(w.pausedUntil) {
+	// A paused channel does not stop the claims the other one can serve.
+	telegramReady := w.sender != nil && !now.Before(w.pausedUntil)
+	pushReady := w.push != nil && !now.Before(w.pushPausedUntil)
+	if stopping() || (!telegramReady && !pushReady) {
 		return false, nil
 	}
 	claimCtx, cancel := context.WithTimeout(ctx, claimTimeout)
@@ -230,7 +250,7 @@ func (w *Worker) runOnce(ctx context.Context, stopping func() bool) (bool, error
 	}
 	if sent, ok := w.unmarked[row.ID]; ok {
 		// Already delivered: only the mark is missing.
-		w.record(ctx, row, outcome{status: statusSent, sentAt: sent.sentAt})
+		w.record(ctx, row, outcome{status: statusSent, channel: sent.channel, sentAt: sent.sentAt})
 		return true, nil
 	}
 	w.record(ctx, row, w.attempt(ctx, row))
@@ -262,13 +282,12 @@ func (w *Worker) housekeep(ctx context.Context, now time.Time) {
 }
 
 // markContext is the context of a write that records an outcome. Cancelling the delivery
-// does not cancel it: a message Telegram accepted must still be marked.
+// does not cancel it: a message a channel accepted must still be marked.
 func markContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), markTimeout)
 }
 
-func (w *Worker) markSent(ctx context.Context, row sqlc.ClaimNotificationRow, sentAt time.Time) (int64, error) {
-	channel := channelTelegram
+func (w *Worker) markSent(ctx context.Context, row sqlc.ClaimNotificationRow, channel string, sentAt time.Time) (int64, error) {
 	return w.store.MarkNotificationSent(ctx, sqlc.MarkNotificationSentParams{
 		ID: row.ID, UserID: row.UserID, Attempts: row.Attempts,
 		Channel: &channel, SentAt: pgtype.Timestamptz{Time: sentAt, Valid: true},
@@ -291,7 +310,7 @@ func (w *Worker) flushUnmarked(ctx context.Context) {
 		if sent.refused {
 			continue
 		}
-		n, err := w.markSent(ctx, sent.row, sent.sentAt)
+		n, err := w.markSent(ctx, sent.row, sent.channel, sent.sentAt)
 		switch {
 		case err != nil:
 			w.log.Error("notification mark failed", "notification_id", pgconv.FromPGUUID(id), "error", err)
@@ -315,6 +334,25 @@ func (w *Worker) record(ctx context.Context, row sqlc.ClaimNotificationRow, out 
 		"event_type", row.EventType, "attempts", row.Attempts, "reason", out.reason,
 	}
 
+	// One line when a pause starts; the rows that wait for it are not logged.
+	if out.pause > 0 {
+		if !now.Before(w.pausedUntil) {
+			w.log.Warn("telegram paused", "for", out.pause.String(), "reason", out.reason)
+		}
+		w.pausedUntil = now.Add(out.pause)
+	}
+	if out.pushPause > 0 {
+		if !now.Before(w.pushPausedUntil) {
+			w.log.Warn("apns paused", "for", out.pushPause.String(), "reason", out.reason)
+		}
+		w.pushPausedUntil = now.Add(out.pushPause)
+	}
+	// A retry that is due at once must not find a dead device again, so the devices go
+	// first; a sent row is marked first.
+	if out.status != statusSent && !w.deleteDead(ctx, row, out.dead) && out.delay == 0 {
+		out.delay = backoff(row.Attempts)
+	}
+
 	var n int64
 	var err error
 	switch out.status {
@@ -323,12 +361,13 @@ func (w *Worker) record(ctx context.Context, row sqlc.ClaimNotificationRow, out 
 		if sentAt.IsZero() {
 			sentAt = now
 		}
-		n, err = w.markSent(ctx, row, sentAt)
+		n, err = w.markSent(ctx, row, out.channel, sentAt)
 		if err != nil || n == 0 {
-			w.unmarked[row.ID] = &unmarked{row: row, sentAt: sentAt, refused: err == nil}
+			w.unmarked[row.ID] = &unmarked{row: row, channel: out.channel, sentAt: sentAt, refused: err == nil}
 		} else {
 			delete(w.unmarked, row.ID)
 		}
+		w.deleteDead(ctx, row, out.dead)
 	case statusSkipped, statusFailed:
 		if out.status == statusFailed {
 			w.log.Warn("notification failed", attrs...)
@@ -338,8 +377,12 @@ func (w *Worker) record(ctx context.Context, row sqlc.ClaimNotificationRow, out 
 			Status: out.status, LastError: out.reason,
 		})
 	default:
-		if out.pause > 0 {
-			w.pausedUntil = now.Add(out.pause)
+		if out.deferred {
+			n, err = w.store.DeferNotification(ctx, sqlc.DeferNotificationParams{
+				ID: row.ID, UserID: row.UserID, Attempts: row.Attempts,
+				NextAttemptAt: now.Add(out.delay), LastError: out.reason,
+			})
+			break
 		}
 		w.log.Warn("notification will be retried", attrs...)
 		n, err = w.store.RetryNotification(ctx, sqlc.RetryNotificationParams{
@@ -353,4 +396,28 @@ func (w *Worker) record(ctx context.Context, row sqlc.ClaimNotificationRow, out 
 	case n == 0:
 		w.log.Warn("notification no longer held, left as it is", attrs...)
 	}
+}
+
+// deleteDead removes the devices Apple refused, unless they registered again since they
+// were read. It reports whether every delete ran.
+func (w *Worker) deleteDead(ctx context.Context, row sqlc.ClaimNotificationRow, dead []deviceResult) bool {
+	for _, r := range dead {
+		attrs := []any{"user_id", pgconv.FromPGUUID(row.UserID), "device_id", pgconv.FromPGUUID(r.device.ID),
+			"apns_environment", r.device.ApnsEnvironment, "reason", r.reason}
+		n, err := w.store.DeleteDeadPushDevice(ctx, sqlc.DeleteDeadPushDeviceParams{
+			ID:              r.device.ID,
+			PushToken:       r.device.PushToken,
+			ApnsEnvironment: r.device.ApnsEnvironment,
+			SeenBefore:      r.device.LastSeenAt,
+		})
+		if err != nil {
+			w.log.Error("push device delete failed", append(attrs, "error", err)...)
+			return false
+		}
+		// Many of these at once mean the apps report the wrong APNs environment.
+		if n > 0 {
+			w.log.Warn("push device removed", attrs...)
+		}
+	}
+	return true
 }
