@@ -102,9 +102,14 @@ SET revoked_at = now()
 WHERE token_hash = $1 AND revoked_at IS NULL;
 
 -- name: RevokeAllUserRefreshSessions :exec
-UPDATE mentorix.auth_refresh_sessions
+-- Logout everywhere. The user's push devices go in the same statement: a signed-out phone
+-- gets no notifications.
+WITH devices AS (
+  DELETE FROM mentorix.user_push_devices d WHERE d.user_id = sqlc.arg('user_id')
+)
+UPDATE mentorix.auth_refresh_sessions s
 SET revoked_at = now()
-WHERE user_id = $1 AND revoked_at IS NULL;
+WHERE s.user_id = sqlc.arg('user_id') AND s.revoked_at IS NULL;
 
 -- name: PurgeStaleRefreshSessions :execrows
 DELETE FROM mentorix.auth_refresh_sessions
@@ -155,8 +160,9 @@ WHERE user_id = sqlc.arg('user_id')
   AND NOT (provider = ANY (sqlc.arg('providers')::text[]));
 
 -- name: LockUserForKeyShare :one
--- Taken first by every transaction that writes a notification for the user. The outbox
--- insert needs this lock for its foreign key anyway; taking it before any other row
+-- Taken first by every transaction that writes a notification or a push device for the
+-- user, and by logout everywhere. The inserts need this lock for their foreign keys anyway;
+-- taking it before any other row
 -- keeps the order of account deletion (user first), so the two cannot deadlock.
 SELECT id
 FROM mentorix.users

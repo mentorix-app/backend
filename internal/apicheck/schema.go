@@ -128,6 +128,7 @@ func schemaBindings() []schemaBinding {
 		{name: "ClientStickerList", typ: reflect.TypeOf(clientsticker.ListResponse{})},
 		{name: "NotificationSettings", typ: reflect.TypeOf(notification.Settings{})},
 		{name: "NotificationSettingsPut", typ: reflect.TypeOf(notification.SettingsRequest{})},
+		{name: "PushDevicePut", typ: reflect.TypeOf(notification.DeviceRequest{})},
 		{name: "CompletionComment", typ: reflect.TypeOf(workoutcomment.Comment{})},
 		{name: "GrantPlanRequest", typ: reflect.TypeOf(admin.GrantPlanRequest{})},
 		{name: "CreateCompletionCommentRequest", typ: reflect.TypeOf(workoutcomment.CreateCompletionCommentRequest{})},

@@ -5,7 +5,7 @@
 
 ## Purpose
 
-Client interface in Telegram: accept invite, menu, view program, mark workout day («Тренировка выполнена»), push on assignment, program update and trainer reply.
+Client interface in Telegram: accept invite, menu, view program, mark workout day («Тренировка выполнена»), notifications on assignment, program update and trainer reply.
 
 ## Design
 
@@ -25,9 +25,9 @@ Client interface in Telegram: accept invite, menu, view program, mark workout da
 - **Typed workout result:** while a result is pending, a transient error loading the program (for example a database failure) keeps the pending state and answers with the generic error text, so the user can send the result again. Pending state is cleared only when the program is confirmed missing, the day no longer matches, or the assignment changed: the pending `completion_cycle_id`, `program_version_id` or `program_assignment_id` differs from the current one (reassignment, sync). The user gets the «section not found» text and nothing is recorded. The «Тренировка выполнена» button shows the same error text on a transient failure instead of «no program».
 - **Block visibility:** clients see only blocks they can access; see [program-block-visibility.md](program-block-visibility.md). The `trainerclient.clientProgramView` calls `program.GetVersionDetailForClient`, which fetches the version and removes blocks the client cannot see. The `day_snapshot` created when marking a workout comes from the already-filtered day, so hidden blocks never enter the log.
 
-## Push notifications (outgoing)
+## Notifications (outgoing)
 
-Three events. Each one is written to the notification outbox in the transaction of the change that caused it, and the API's worker sends it, so the request never waits for Telegram. Nothing is sent without `BOT_TOKEN`, and a client can switch each category off. Delivery, retries, skips and retention are in [notifications.md](notifications.md).
+Three events. Each one is written to the notification outbox in the transaction of the change that caused it, and the API's worker sends it to the client's iPhone when the client has an active device, otherwise to Telegram, so the request never waits for either. Nothing is sent to Telegram without `BOT_TOKEN`, and a client can switch each category off. Channels, delivery, retries, skips and retention are in [notifications.md](notifications.md).
 
 | Event | Trigger |
 | ------- | ------- |
@@ -35,7 +35,7 @@ Three events. Each one is written to the notification outbox in the transaction 
 | Program updated | `POST /programs/{id}/assignments/sync`, assignment moves to `synced` |
 | Workout commented | `POST /trainer/clients/{client_user_id}/completions/{completion_id}/comments`; see [workout-comments.md](workout-comments.md) |
 
-No push for: program removal (`program_id: null`), invite acceptance (welcome shown in bot), a client that a sync skipped ([programs.md](programs.md)).
+No notification for: program removal (`program_id: null`), invite acceptance (welcome shown in bot), a client that a sync skipped ([programs.md](programs.md)).
 
 ## Menu
 
@@ -78,8 +78,8 @@ Every Telegram HTTP call (Bot API, `setWebhook`, avatar file download) uses one 
 
 | Variable | Required | Purpose |
 | ---------- | ----------- | ---------- |
-| `BOT_TOKEN` | for push or webhook | Telegram Bot API; without it the bot is off and no push is sent (rows expire unsent); required when `BOT_WEBHOOK_URL` is set |
-| `BOT_WEBHOOK_URL` | no | `https://<host>/telegram/webhook`; without it push still works and incoming updates are not handled |
+| `BOT_TOKEN` | for Telegram messages or webhook | Telegram Bot API; without it the bot is off and no Telegram message is sent (rows for clients without an iPhone expire unsent); required when `BOT_WEBHOOK_URL` is set |
+| `BOT_WEBHOOK_URL` | no | `https://<host>/telegram/webhook`; without it outgoing messages still go out and incoming updates are not handled |
 | `BOT_WEBHOOK_SECRET` | with `BOT_WEBHOOK_URL` | Secret for Telegram header |
 | `TELEGRAM_BOT_USERNAME` | yes | Invite URL |
 | `REDIS_URL` | yes | Active trainer storage |

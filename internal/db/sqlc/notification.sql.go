@@ -25,7 +25,7 @@ WHERE id = (
   FOR UPDATE SKIP LOCKED
   LIMIT 1
 )
-RETURNING id, user_id, event_type, payload, attempts
+RETURNING id, user_id, event_type, payload, attempts, created_at
 `
 
 type ClaimNotificationParams struct {
@@ -39,6 +39,7 @@ type ClaimNotificationRow struct {
 	EventType string      `json:"event_type"`
 	Payload   []byte      `json:"payload"`
 	Attempts  int32       `json:"attempts"`
+	CreatedAt time.Time   `json:"created_at"`
 }
 
 // Takes the oldest due row and leases it: next_attempt_at moves to the end of the lease, so
@@ -53,8 +54,44 @@ func (q *Queries) ClaimNotification(ctx context.Context, arg ClaimNotificationPa
 		&i.EventType,
 		&i.Payload,
 		&i.Attempts,
+		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const deferNotification = `-- name: DeferNotification :execrows
+UPDATE mentorix.notification_outbox
+SET attempts = attempts - 1,
+    next_attempt_at = $1,
+    last_error = $2
+WHERE id = $3
+  AND user_id = $4
+  AND attempts = $5
+  AND status = 'pending'
+`
+
+type DeferNotificationParams struct {
+	NextAttemptAt time.Time   `json:"next_attempt_at"`
+	LastError     string      `json:"last_error"`
+	ID            pgtype.UUID `json:"id"`
+	UserID        pgtype.UUID `json:"user_id"`
+	Attempts      int32       `json:"attempts"`
+}
+
+// Puts back a row whose channel is paused: nothing was tried, so the claim does not count
+// as an attempt. Fenced like the outcomes.
+func (q *Queries) DeferNotification(ctx context.Context, arg DeferNotificationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deferNotification,
+		arg.NextAttemptAt,
+		arg.LastError,
+		arg.ID,
+		arg.UserID,
+		arg.Attempts,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const expireNotifications = `-- name: ExpireNotifications :execrows

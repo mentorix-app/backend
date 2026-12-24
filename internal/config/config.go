@@ -5,7 +5,6 @@ import (
 	"crypto/elliptic"
 	"crypto/x509"
 	"encoding/pem"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -58,6 +57,12 @@ type Config struct {
 	AppleTeamID     string
 	AppleKeyID      string
 	ApplePrivateKey *ecdsa.PrivateKey
+	// APNSTeamID, APNSKeyID and APNSPrivateKey sign the provider token of the iOS
+	// push notifications. All three are set or none is; none leaves push off and
+	// every notification goes to Telegram.
+	APNSTeamID     string
+	APNSKeyID      string
+	APNSPrivateKey *ecdsa.PrivateKey
 	// ClientAnalyticsPageURL is the frontend page the Telegram bot links to for
 	// client self-analytics. Empty disables the "Статистика" button.
 	ClientAnalyticsPageURL string
@@ -239,11 +244,22 @@ func Load() (Config, error) {
 
 	rawAppleKey := strings.TrimSpace(os.Getenv("APPLE_PRIVATE_KEY"))
 	if cfg.AppleTeamID != "" || cfg.AppleKeyID != "" || rawAppleKey != "" {
-		key, err := validateAppleRevocation(cfg.AppleTeamID, cfg.AppleKeyID, rawAppleKey)
+		key, err := validateAppleKey("APPLE", cfg.AppleTeamID, cfg.AppleKeyID, rawAppleKey)
 		if err != nil {
 			return Config{}, fmt.Errorf("config: %w", err)
 		}
 		cfg.ApplePrivateKey = key
+	}
+
+	cfg.APNSTeamID = strings.TrimSpace(os.Getenv("APNS_TEAM_ID"))
+	cfg.APNSKeyID = strings.TrimSpace(os.Getenv("APNS_KEY_ID"))
+	rawAPNSKey := strings.TrimSpace(os.Getenv("APNS_PRIVATE_KEY"))
+	if cfg.APNSTeamID != "" || cfg.APNSKeyID != "" || rawAPNSKey != "" {
+		key, err := validateAppleKey("APNS", cfg.APNSTeamID, cfg.APNSKeyID, rawAPNSKey)
+		if err != nil {
+			return Config{}, fmt.Errorf("config: %w", err)
+		}
+		cfg.APNSPrivateKey = key
 	}
 
 	return cfg, nil
@@ -364,31 +380,32 @@ func validateAndroidPackage(raw string) error {
 
 var appleIDPattern = regexp.MustCompile(`^[A-Z0-9]{10}$`)
 
-// validateAppleRevocation checks the three settings that sign the Apple client secret
-// and returns the parsed key. It never puts the key, or a fragment of it, into an
-// error: the messages are fixed texts.
-func validateAppleRevocation(teamID, keyID, rawKey string) (*ecdsa.PrivateKey, error) {
+// validateAppleKey checks the three settings of an Apple .p8 key, named
+// <prefix>_TEAM_ID, <prefix>_KEY_ID and <prefix>_PRIVATE_KEY, and returns the parsed
+// key. It never puts a value, or a fragment of one, into an error: the messages are
+// fixed texts.
+func validateAppleKey(prefix, teamID, keyID, rawKey string) (*ecdsa.PrivateKey, error) {
 	if teamID == "" || keyID == "" || rawKey == "" {
-		return nil, errors.New("APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY must be set together or all left empty")
+		return nil, fmt.Errorf("%[1]s_TEAM_ID, %[1]s_KEY_ID and %[1]s_PRIVATE_KEY must be set together or all left empty", prefix)
 	}
 	if !appleIDPattern.MatchString(teamID) {
-		return nil, errors.New("APPLE_TEAM_ID must be 10 characters, A-Z and 0-9")
+		return nil, fmt.Errorf("%s_TEAM_ID must be 10 characters, A-Z and 0-9", prefix)
 	}
 	if !appleIDPattern.MatchString(keyID) {
-		return nil, errors.New("APPLE_KEY_ID must be 10 characters, A-Z and 0-9")
+		return nil, fmt.Errorf("%s_KEY_ID must be 10 characters, A-Z and 0-9", prefix)
 	}
 	// A one-line value (a Dashboard field) carries the line breaks as a backslash and an n.
 	block, _ := pem.Decode([]byte(strings.ReplaceAll(rawKey, `\n`, "\n")))
 	if block == nil {
-		return nil, errors.New("APPLE_PRIVATE_KEY must be the PEM text of the .p8 file")
+		return nil, fmt.Errorf("%s_PRIVATE_KEY must be the PEM text of the .p8 file", prefix)
 	}
 	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	if err != nil {
-		return nil, errors.New("APPLE_PRIVATE_KEY must be a PKCS#8 private key")
+		return nil, fmt.Errorf("%s_PRIVATE_KEY must be a PKCS#8 private key", prefix)
 	}
 	key, ok := parsed.(*ecdsa.PrivateKey)
 	if !ok || key.Curve != elliptic.P256() {
-		return nil, errors.New("APPLE_PRIVATE_KEY must be an ECDSA key on curve P-256")
+		return nil, fmt.Errorf("%s_PRIVATE_KEY must be an ECDSA key on curve P-256", prefix)
 	}
 	return key, nil
 }

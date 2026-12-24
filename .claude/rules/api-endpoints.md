@@ -88,6 +88,7 @@ Day id **only** where the operation is about the day's block list (create, reord
 | `/trainer/clients/program-assignment` | bulk assign (`PUT`); read one client via `GET …/{client_user_id}/program-assignment` |
 | `/users/{user_id}/avatar` | `GET` by signed link only (no token); the older `/trainer/clients/{client_user_id}/avatar` serves the same photo |
 | `/client/avatar` | own profile photo: `PUT` (raw JPEG or PNG body), `DELETE` |
+| `/client/push-devices/{installation_id}` | the caller's iPhone installation for push: `PUT` registers, `DELETE` removes; any signed-in user |
 | `/admin/users/{user_id}/avatar` | `DELETE`: admin removes a user's uploaded photo |
 | `/health`, `/health/ready` | no `created_at` |
 

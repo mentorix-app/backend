@@ -15,9 +15,10 @@
 | Cache/rate limits | Redis |
 | Auth | JWT + opaque refresh (cookie or JSON body); Google and Apple ID tokens checked with go-oidc |
 | Deployment | Render Blueprint ([`render.yaml`](../render.yaml)): stage from `main`; CI-gated Deploy Hook |
+| iOS push | APNs HTTP/2 API called directly by `internal/apns`; provider token signed with golang-jwt ([features/push-devices.md](features/push-devices.md)) |
 | Logs | `log/slog`, request ID |
 
-Migrations: version **40**, checked by `./scripts/migrate-check.sh`.
+Migrations: version **41**, checked by `./scripts/migrate-check.sh`.
 
 ## Layout
 

@@ -23,7 +23,7 @@ WHERE id = (
   FOR UPDATE SKIP LOCKED
   LIMIT 1
 )
-RETURNING id, user_id, event_type, payload, attempts;
+RETURNING id, user_id, event_type, payload, attempts, created_at;
 
 -- name: MarkNotificationSent :execrows
 -- This and the next two write only for the current holder of the row: the same recipient
@@ -51,6 +51,18 @@ WHERE id = sqlc.arg('id')
 -- name: RetryNotification :execrows
 UPDATE mentorix.notification_outbox
 SET next_attempt_at = sqlc.arg('next_attempt_at'),
+    last_error = sqlc.arg('last_error')
+WHERE id = sqlc.arg('id')
+  AND user_id = sqlc.arg('user_id')
+  AND attempts = sqlc.arg('attempts')
+  AND status = 'pending';
+
+-- name: DeferNotification :execrows
+-- Puts back a row whose channel is paused: nothing was tried, so the claim does not count
+-- as an attempt. Fenced like the outcomes.
+UPDATE mentorix.notification_outbox
+SET attempts = attempts - 1,
+    next_attempt_at = sqlc.arg('next_attempt_at'),
     last_error = sqlc.arg('last_error')
 WHERE id = sqlc.arg('id')
   AND user_id = sqlc.arg('user_id')

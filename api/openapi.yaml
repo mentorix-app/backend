@@ -360,6 +360,7 @@ paths:
     post:
       tags: [auth]
       summary: Revoke all refresh sessions for the user
+      description: Also removes the user's push device registrations.
       operationId: logoutAll
       security:
         - bearerAuth: []
@@ -1643,6 +1644,77 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+
+  /client/push-devices/{installation_id}:
+    parameters:
+      - name: installation_id
+        in: path
+        required: true
+        description: Generated once by the app installation.
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags: [client]
+      summary: Register or refresh an iOS device for push notifications
+      description: >
+        Stores the installation for the signed-in user and records it as seen now. An
+        installation registered by another user moves to the caller, and other
+        installations with the same token and environment are removed. Notifications go
+        by push to devices seen in the last 30 days, otherwise to Telegram. Any signed-in
+        user, no role required. The body is limited to 16000 bytes.
+      operationId: clientPutPushDevice
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushDevicePut"
+      responses:
+        "204":
+          description: Registered
+        "400":
+          description: Invalid JSON, installation id or field (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The signed-in account no longer exists (code `user_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The body is over 16000 bytes (code `payload_too_large`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [client]
+      summary: Remove the caller's device registration
+      description: >
+        Removes the installation when it belongs to the signed-in user. The answer is the
+        same when there is nothing to remove.
+      operationId: clientDeletePushDevice
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: No registration of the caller is left for this installation
+        "400":
+          description: Invalid installation id (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /client/stickers:
     get:
@@ -4932,6 +5004,31 @@ components:
         leaderboard_reactions:
           type: boolean
           description: Reactions to the user's result.
+
+    PushDevicePut:
+      type: object
+      required: [platform, apns_environment, push_token]
+      properties:
+        platform:
+          type: string
+          enum: [ios]
+        apns_environment:
+          type: string
+          enum: [sandbox, production]
+          description: Set by the app build. It picks the APNs host.
+        push_token:
+          type: string
+          pattern: "^([0-9a-fA-F]{2}){16,256}$"
+          description: The APNs device token as hex.
+        app_version:
+          type: string
+          maxLength: 64
+        locale:
+          type: string
+          maxLength: 35
+          description: >
+            Language of the push texts: a value starting with `en` gives English, anything
+            else Russian. Defaults to `ru`.
 
     NotificationSettingsPut:
       type: object

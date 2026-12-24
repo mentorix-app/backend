@@ -261,8 +261,8 @@ func (s *Store) LinkTelegram(ctx context.Context, appUserID uuid.UUID, telegramU
 		}
 		return uuid.Nil, fmt.Errorf("grant client role: %w", err)
 	}
-	// The app account's notification settings and unsent notifications would go with its
-	// row. Settings chosen in the app win.
+	// The app account's notification settings, push devices and unsent notifications would
+	// go with its row. Settings chosen in the app win.
 	if err := qtx.MoveNotificationSettings(ctx, sqlc.MoveNotificationSettingsParams{
 		ToUserID:   ownerPG,
 		FromUserID: appPG,
@@ -274,6 +274,12 @@ func (s *Store) LinkTelegram(ctx context.Context, appUserID uuid.UUID, telegramU
 		FromUserID: appPG,
 	}); err != nil {
 		return uuid.Nil, fmt.Errorf("move pending notifications: %w", err)
+	}
+	if err := qtx.MovePushDevices(ctx, sqlc.MovePushDevicesParams{
+		ToUserID:   ownerPG,
+		FromUserID: appPG,
+	}); err != nil {
+		return uuid.Nil, fmt.Errorf("move push devices: %w", err)
 	}
 	if _, err := qtx.DeleteUserByID(ctx, appPG); err != nil {
 		if isReferenceOrCheckViolation(err) {
@@ -476,9 +482,30 @@ func (s *Store) RevokeRefreshSession(ctx context.Context, tokenHash []byte) erro
 	return nil
 }
 
+// RevokeAllUserRefreshSessions signs the user out everywhere and removes their push
+// devices. It succeeds for an account that is gone.
+//
+// The user row is locked first, as account deletion and the Telegram link merge do, so
+// that neither can deadlock with it.
 func (s *Store) RevokeAllUserRefreshSessions(ctx context.Context, userID uuid.UUID) error {
-	if err := s.q.RevokeAllUserRefreshSessions(ctx, pgconv.ToPGUUID(userID)); err != nil {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	qtx := s.q.WithTx(tx)
+
+	if _, err := qtx.LockUserForKeyShare(ctx, pgconv.ToPGUUID(userID)); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return fmt.Errorf("lock user: %w", err)
+	}
+	if err := qtx.RevokeAllUserRefreshSessions(ctx, pgconv.ToPGUUID(userID)); err != nil {
 		return fmt.Errorf("revoke all refresh sessions: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
 	}
 	return nil
 }

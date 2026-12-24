@@ -33,6 +33,7 @@ type fakeStore struct {
 	sent     []sqlc.MarkNotificationSentParams
 	finished []sqlc.FinishNotificationParams
 	retried  []sqlc.RetryNotificationParams
+	deferred []sqlc.DeferNotificationParams
 	expired  []sqlc.ExpireNotificationsParams
 	pruned   []time.Time
 
@@ -51,6 +52,33 @@ type fakeStore struct {
 	assignmentErr error
 	reply         sqlc.GetTrainerReplyNoticeRow
 	replyErr      error
+
+	devices      []sqlc.ListActivePushDevicesRow
+	devicesErr   error
+	deviceQuery  []sqlc.ListActivePushDevicesParams
+	deletedDead  []sqlc.DeleteDeadPushDeviceParams
+	deleteDevErr error
+}
+
+func (f *fakeStore) ListActivePushDevices(_ context.Context, arg sqlc.ListActivePushDevicesParams) ([]sqlc.ListActivePushDevicesRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deviceQuery = append(f.deviceQuery, arg)
+	return slices.Clone(f.devices), f.devicesErr
+}
+
+func (f *fakeStore) DeleteDeadPushDevice(_ context.Context, arg sqlc.DeleteDeadPushDeviceParams) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.deleteDevErr != nil {
+		return 0, f.deleteDevErr
+	}
+	f.deletedDead = append(f.deletedDead, arg)
+	before := len(f.devices)
+	f.devices = slices.DeleteFunc(f.devices, func(d sqlc.ListActivePushDevicesRow) bool {
+		return d.ID == arg.ID && d.PushToken == arg.PushToken && !d.LastSeenAt.After(arg.SeenBefore)
+	})
+	return int64(before - len(f.devices)), nil
 }
 
 func (f *fakeStore) ClaimNotification(ctx context.Context, arg sqlc.ClaimNotificationParams) (sqlc.ClaimNotificationRow, error) {
@@ -120,6 +148,16 @@ func (f *fakeStore) RetryNotification(ctx context.Context, arg sqlc.RetryNotific
 	n, err := f.mark(ctx)
 	if n == 1 {
 		f.retried = append(f.retried, arg)
+	}
+	return n, err
+}
+
+func (f *fakeStore) DeferNotification(ctx context.Context, arg sqlc.DeferNotificationParams) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n, err := f.mark(ctx)
+	if n == 1 {
+		f.deferred = append(f.deferred, arg)
 	}
 	return n, err
 }
@@ -264,6 +302,7 @@ func claimed(t *testing.T, eventType string, attempts int) sqlc.ClaimNotificatio
 		EventType: eventType,
 		Payload:   body,
 		Attempts:  int32(attempts),
+		CreatedAt: testNow.Add(-time.Hour),
 	}
 }
 

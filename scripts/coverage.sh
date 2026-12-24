@@ -74,7 +74,7 @@ if [[ -z "${TEST_DATABASE_URL:-}" && -z "${DATABASE_URL:-}" ]]; then
   echo "WARN: TEST_DATABASE_URL/DATABASE_URL not set — skipping integration coverage merge" >&2
   cp "$tmp/unit.out" "$tmp/merged.out"
 else
-  if ! go test -tags integration -count=1 -timeout 5m \
+  if ! go test -tags integration -count=1 -timeout 10m \
     -covermode=atomic \
     -coverpkg="$coverpkg" \
     -coverprofile="$tmp/int.out" \

@@ -385,8 +385,9 @@ WHERE id = $1
 FOR KEY SHARE
 `
 
-// Taken first by every transaction that writes a notification for the user. The outbox
-// insert needs this lock for its foreign key anyway; taking it before any other row
+// Taken first by every transaction that writes a notification or a push device for the
+// user, and by logout everywhere. The inserts need this lock for their foreign keys anyway;
+// taking it before any other row
 // keeps the order of account deletion (user first), so the two cannot deadlock.
 func (q *Queries) LockUserForKeyShare(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
 	row := q.db.QueryRow(ctx, lockUserForKeyShare, id)
@@ -484,11 +485,16 @@ func (q *Queries) PurgeStaleRefreshSessions(ctx context.Context) (int64, error) 
 }
 
 const revokeAllUserRefreshSessions = `-- name: RevokeAllUserRefreshSessions :exec
-UPDATE mentorix.auth_refresh_sessions
+WITH devices AS (
+  DELETE FROM mentorix.user_push_devices d WHERE d.user_id = $1
+)
+UPDATE mentorix.auth_refresh_sessions s
 SET revoked_at = now()
-WHERE user_id = $1 AND revoked_at IS NULL
+WHERE s.user_id = $1 AND s.revoked_at IS NULL
 `
 
+// Logout everywhere. The user's push devices go in the same statement: a signed-out phone
+// gets no notifications.
 func (q *Queries) RevokeAllUserRefreshSessions(ctx context.Context, userID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, revokeAllUserRefreshSessions, userID)
 	return err
