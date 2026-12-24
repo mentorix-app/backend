@@ -66,6 +66,9 @@ type Config struct {
 	// ClientAnalyticsPageURL is the frontend page the Telegram bot links to for
 	// client self-analytics. Empty disables the "Статистика" button.
 	ClientAnalyticsPageURL string
+	// AppLinkBaseURL is the https address whose /open/... pages open the app, without a
+	// trailing slash. Empty leaves the "open in the app" buttons out of Telegram.
+	AppLinkBaseURL string
 	// GitCommit is the commit the binary was deployed from (RENDER_GIT_COMMIT on
 	// Render). Empty locally; reported by GET /health when set.
 	GitCommit string
@@ -195,6 +198,7 @@ func Load() (Config, error) {
 		AppleClientIDs:         parseCommaSeparated(os.Getenv("APPLE_CLIENT_IDS")),
 		AppleAndroidPackage:    strings.TrimSpace(os.Getenv("APPLE_ANDROID_PACKAGE")),
 		ClientAnalyticsPageURL: strings.TrimSpace(os.Getenv("CLIENT_ANALYTICS_PAGE_URL")),
+		AppLinkBaseURL:         strings.TrimSpace(os.Getenv("APP_LINK_BASE_URL")),
 		GitCommit:              strings.TrimSpace(os.Getenv("RENDER_GIT_COMMIT")),
 		AppleTeamID:            strings.TrimSpace(os.Getenv("APPLE_TEAM_ID")),
 		AppleKeyID:             strings.TrimSpace(os.Getenv("APPLE_KEY_ID")),
@@ -234,6 +238,13 @@ func Load() (Config, error) {
 		if err := validatePageURL(cfg.ClientAnalyticsPageURL); err != nil {
 			return Config{}, fmt.Errorf("config: CLIENT_ANALYTICS_PAGE_URL %w", err)
 		}
+	}
+
+	if cfg.AppLinkBaseURL != "" {
+		if err := validateLinkBaseURL(cfg.AppLinkBaseURL); err != nil {
+			return Config{}, fmt.Errorf("config: APP_LINK_BASE_URL %w", err)
+		}
+		cfg.AppLinkBaseURL = strings.TrimRight(cfg.AppLinkBaseURL, "/")
 	}
 
 	if cfg.AppleAndroidPackage != "" {
@@ -363,6 +374,28 @@ func validatePageURL(raw string) error {
 	}
 	if strings.ContainsAny(raw, "?#") {
 		return fmt.Errorf("must not contain query or fragment")
+	}
+	return nil
+}
+
+// validateLinkBaseURL is validatePageURL for an address that goes into Telegram buttons
+// and has to open the app: https only, and nothing secret in it.
+func validateLinkBaseURL(raw string) error {
+	if err := validatePageURL(raw); err != nil {
+		return err
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("is not a valid URL: %w", err)
+	}
+	if u.Scheme != "https" {
+		return fmt.Errorf("must use https")
+	}
+	if u.Hostname() == "" {
+		return fmt.Errorf("must be absolute")
+	}
+	if u.User != nil {
+		return fmt.Errorf("must not contain a user name")
 	}
 	return nil
 }

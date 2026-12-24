@@ -581,6 +581,6 @@ func TestFormatDurationSec(t *testing.T) {
 // formatDayBody renders blocks through the production path and returns the text
 // after the day header.
 func formatDayBody(blocks []program.DayBlock) string {
-	parts := formatProgramDayParts(1, 1, program.Day{Blocks: blocks})
+	parts := formatProgramDayParts(1, 1, program.Day{Blocks: blocks}, nil)
 	return strings.Join(parts[1:], messageSeparator)
 }

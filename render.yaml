@@ -70,3 +70,5 @@ services:
         sync: false
       - key: CLIENT_ANALYTICS_PAGE_URL
         sync: false
+      - key: APP_LINK_BASE_URL
+        sync: false

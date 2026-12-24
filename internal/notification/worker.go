@@ -42,8 +42,11 @@ const (
 
 	programEventTTL = 48 * time.Hour
 	trainerReplyTTL = 7 * 24 * time.Hour
-	retention       = 30 * 24 * time.Hour
-	pruneInterval   = time.Hour
+	// maxEventDelay is the longest a new row waits to be due: an hour for the next message
+	// about reactions, minutes for a new leaderboard.
+	maxEventDelay = time.Hour
+	retention     = 30 * 24 * time.Hour
+	pruneInterval = time.Hour
 )
 
 type workerStore interface {
@@ -61,6 +64,9 @@ type workerStore interface {
 	GetTrainerReplyNotice(ctx context.Context, arg sqlc.GetTrainerReplyNoticeParams) (sqlc.GetTrainerReplyNoticeRow, error)
 	ListActivePushDevices(ctx context.Context, arg sqlc.ListActivePushDevicesParams) ([]sqlc.ListActivePushDevicesRow, error)
 	DeleteDeadPushDevice(ctx context.Context, arg sqlc.DeleteDeadPushDeviceParams) (int64, error)
+	GetLeaderboardNotice(ctx context.Context, arg sqlc.GetLeaderboardNoticeParams) (sqlc.GetLeaderboardNoticeRow, error)
+	ListLeaderboardNoticeStandings(ctx context.Context, arg sqlc.ListLeaderboardNoticeStandingsParams) ([]sqlc.ListLeaderboardNoticeStandingsRow, error)
+	NewFires(ctx context.Context, window fireWindow) (newFires, error)
 }
 
 // PushSender sends one iOS notification; *apns.Client is one.
@@ -87,6 +93,7 @@ type Worker struct {
 	store    workerStore
 	sender   telegramnotify.Sender
 	push     PushSender // nil when APNs is not configured
+	linkBase string     // of the app links, empty for no button
 	log      *slog.Logger
 	now      func() time.Time
 	interval time.Duration
@@ -121,10 +128,16 @@ func WithClock(now func() time.Time) Option {
 	return func(w *Worker) { w.now = now }
 }
 
+// WithAppLinkBase puts a button that opens the app under the Telegram messages about a
+// leaderboard. An empty base leaves it out.
+func WithAppLinkBase(base string) Option {
+	return func(w *Worker) { w.linkBase = base }
+}
+
 // NewWorker builds the worker. sender is Telegram, nil without a bot token. Without it and
 // without WithPush nothing is claimed or sent: rows wait until they expire.
 func NewWorker(pool *pgxpool.Pool, sender telegramnotify.Sender, log *slog.Logger, opts ...Option) *Worker {
-	return newWorker(sqlc.New(pool), sender, log, opts...)
+	return newWorker(dbStore{Queries: sqlc.New(pool), pool: pool}, sender, log, opts...)
 }
 
 func newWorker(store workerStore, sender telegramnotify.Sender, log *slog.Logger, opts ...Option) *Worker {
@@ -257,6 +270,19 @@ func (w *Worker) runOnce(ctx context.Context, stopping func() bool) (bool, error
 	return true, nil
 }
 
+// eventTTL is how long after it was written a row is still worth sending. An event that is
+// due later gets the wait on top, so it does not expire early.
+func eventTTL(eventType string) time.Duration {
+	switch eventType {
+	case eventTrainerReply:
+		return trainerReplyTTL
+	case eventLeaderboardNew, eventLeaderboardReactions:
+		return programEventTTL + maxEventDelay
+	default:
+		return programEventTTL
+	}
+}
+
 // housekeep skips expired rows, so they are never claimed, and deletes old finished ones.
 // A failure is logged and does not stop the sending.
 func (w *Worker) housekeep(ctx context.Context, now time.Time) {
@@ -264,8 +290,9 @@ func (w *Worker) housekeep(ctx context.Context, now time.Time) {
 	defer cancel()
 	if _, err := w.store.ExpireNotifications(stepCtx, sqlc.ExpireNotificationsParams{
 		Now:           now,
-		ProgramCutoff: now.Add(-programEventTTL),
-		ReplyCutoff:   now.Add(-trainerReplyTTL),
+		ProgramCutoff: now.Add(-eventTTL(eventProgramAssigned)),
+		DelayedCutoff: now.Add(-eventTTL(eventLeaderboardNew)),
+		ReplyCutoff:   now.Add(-eventTTL(eventTrainerReply)),
 	}); err != nil && ctx.Err() == nil {
 		w.log.Error("notification expiry failed", "error", err)
 	}
@@ -374,7 +401,7 @@ func (w *Worker) record(ctx context.Context, row sqlc.ClaimNotificationRow, out 
 		}
 		n, err = w.store.FinishNotification(ctx, sqlc.FinishNotificationParams{
 			ID: row.ID, UserID: row.UserID, Attempts: row.Attempts,
-			Status: out.status, LastError: out.reason,
+			Status: out.status, LastError: out.reason, Payload: row.Payload,
 		})
 	default:
 		if out.deferred {

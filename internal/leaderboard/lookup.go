@@ -58,7 +58,7 @@ func (s *Store) DayResults(ctx context.Context, clientUserID uuid.UUID, days []T
 			ids = append(ids, p.LeaderboardID)
 		}
 	}
-	rows, err := standings(ctx, s.q, ids)
+	rows, err := standings(ctx, s.q, clientUserID, ids)
 	if err != nil {
 		return nil, err
 	}

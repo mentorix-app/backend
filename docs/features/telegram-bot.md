@@ -24,18 +24,22 @@ Client interface in Telegram: accept invite, menu, view program, mark workout da
 - **Program view:** summary, then inline week selection, then inline day selection, then exercises for the day. A week gets a button only if it has a training day. A day gets a button if it is a training day or has a note with text; a day with no blocks stays hidden. A notes-only day is a rest day: its button reads «День N · отдых», and it opens as «Отдых» with its notes and the navigation buttons, with no completion button. Counters and the next-week choice use training days only. Publish refuses a week without a training day, so every week of a published program has a button. A week with all workouts done shows «✅ Неделя N»; in day selection, «✅ День N». On the day screen: «Тренировка выполнена» or «✅ Тренировка выполнена»; «Следующий день» or «Следующая неделя»; the last day has no navigation buttons. Marking a workout is described in [workout-completions.md](workout-completions.md).
 - **Typed workout result:** while a result is pending, a transient error loading the program (for example a database failure) keeps the pending state and answers with the generic error text, so the user can send the result again. Pending state is cleared only when the program is confirmed missing, the day no longer matches, or the assignment changed: the pending `completion_cycle_id`, `program_version_id` or `program_assignment_id` differs from the current one (reassignment, sync). The user gets the «section not found» text and nothing is recorded. The «Тренировка выполнена» button shows the same error text on a transient failure instead of «no program».
 - **Block visibility:** clients see only blocks they can access; see [program-block-visibility.md](program-block-visibility.md). The `trainerclient.clientProgramView` calls `program.GetVersionDetailForClient`, which fetches the version and removes blocks the client cannot see. The `day_snapshot` created when marking a workout comes from the already-filtered day, so hidden blocks never enter the log.
+- Arena in the day message: a block whose leaderboard the client takes part in starts with `🏆 <title>`. With `APP_LINK_BASE_URL` set, each such leaderboard gets a button «Открыть Арену в приложении» above the day's other buttons. With several, the label starts with the title, and a repeated title is numbered. The leaderboards are read beside the day, so they never enter a completion snapshot. If Telegram refuses that message (400), it is sent once more with the day's other buttons, and as plain text only if that fails too. Any other error sends the day as plain text with the menu, without its inline buttons.
 
 ## Notifications (outgoing)
 
-Three events. Each one is written to the notification outbox in the transaction of the change that caused it, and the API's worker sends it to the client's iPhone when the client has an active device, otherwise to Telegram, so the request never waits for either. Nothing is sent to Telegram without `BOT_TOKEN`, and a client can switch each category off. Channels, delivery, retries, skips and retention are in [notifications.md](notifications.md).
+Six events. Each one is written to the notification outbox in the transaction of the change that caused it, and the API's worker sends it to the client's iPhone when the client has an active device, otherwise to Telegram, so the request never waits for either. Nothing is sent to Telegram without `BOT_TOKEN`, and a client can switch each category off. Channels, delivery, retries, skips and retention are in [notifications.md](notifications.md); the Arena events are in [leaderboard-notifications.md](leaderboard-notifications.md).
 
 | Event | Trigger |
 | ------- | ------- |
 | Program assigned | `PUT /trainer/clients/program-assignment` with `program_id` and `client_user_ids` |
 | Program updated | `POST /programs/{id}/assignments/sync`, assignment moves to `synced` |
 | Workout commented | `POST /trainer/clients/{client_user_id}/completions/{completion_id}/comments`; see [workout-comments.md](workout-comments.md) |
+| New leaderboard | `PUT /programs/{id}/weeks/{week_id}/blocks/{block_id}/leaderboard` creates a leaderboard on a block; sent 5 minutes later to each participant |
+| Overtaken in the Arena | another athlete's `PUT /client/leaderboards/{leaderboard_id}/result` moves this athlete to a worse place |
+| Fire on a result | `PUT /client/leaderboard-results/{result_id}/reaction` on the athlete's result |
 
-No notification for: program removal (`program_id: null`), invite acceptance (welcome shown in bot), a client that a sync skipped ([programs.md](programs.md)).
+No notification for: program removal (`program_id: null`), invite acceptance (welcome shown in bot), a client that a sync skipped ([programs.md](programs.md)), a leaderboard switched on again, renamed or copied.
 
 ## Menu
 
@@ -84,6 +88,7 @@ Every Telegram HTTP call (Bot API, `setWebhook`, avatar file download) uses one 
 | `TELEGRAM_BOT_USERNAME` | yes | Invite URL |
 | `REDIS_URL` | yes | Active trainer storage |
 | `CLIENT_ANALYTICS_PAGE_URL` | no | Enables «Статистика» button; empty = no button |
+| `APP_LINK_BASE_URL` | no | Base of the app pages; with it, Arena messages and the day message get «Открыть в приложении» / «Открыть Арену в приложении» buttons; empty = no buttons ([environments.md](../environments.md)) |
 
 ## See also
 

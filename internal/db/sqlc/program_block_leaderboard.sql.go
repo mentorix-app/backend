@@ -191,6 +191,26 @@ func (q *Queries) DeleteOrphanProgramBlockLeaderboardsForProgram(ctx context.Con
 	return result.RowsAffected(), nil
 }
 
+const deleteUnannouncedLeaderboardReaction = `-- name: DeleteUnannouncedLeaderboardReaction :exec
+DELETE FROM mentorix.program_block_leaderboard_result_reactions
+WHERE program_block_leaderboard_result_id = $1 AND user_id = $2
+  AND removed_at IS NULL
+  AND created_at >= $3::timestamptz
+`
+
+type DeleteUnannouncedLeaderboardReactionParams struct {
+	ResultID pgtype.UUID `json:"result_id"`
+	UserID   pgtype.UUID `json:"user_id"`
+	Since    time.Time   `json:"since"`
+}
+
+// since is where the window of the waiting message starts: an older reaction was in an
+// earlier message.
+func (q *Queries) DeleteUnannouncedLeaderboardReaction(ctx context.Context, arg DeleteUnannouncedLeaderboardReactionParams) error {
+	_, err := q.db.Exec(ctx, deleteUnannouncedLeaderboardReaction, arg.ResultID, arg.UserID, arg.Since)
+	return err
+}
+
 const disableOrphanProgramBlockLeaderboards = `-- name: DisableOrphanProgramBlockLeaderboards :execrows
 UPDATE mentorix.program_block_leaderboards l
 SET disabled_at = now(), modified_at = now()
@@ -278,12 +298,100 @@ func (q *Queries) DisableProgramBlockLeaderboard(ctx context.Context, arg Disabl
 	return err
 }
 
-const insertProgramBlockLeaderboard = `-- name: InsertProgramBlockLeaderboard :exec
+const getLeaderboardReactionState = `-- name: GetLeaderboardReactionState :one
+SELECT
+  count(*)::int AS reactions_count,
+  COALESCE(bool_or(user_id = $1::uuid), false)::boolean AS reacted_by_me
+FROM mentorix.program_block_leaderboard_result_reactions
+WHERE program_block_leaderboard_result_id = $2
+  AND removed_at IS NULL
+`
+
+type GetLeaderboardReactionStateParams struct {
+	UserID   pgtype.UUID `json:"user_id"`
+	ResultID pgtype.UUID `json:"result_id"`
+}
+
+type GetLeaderboardReactionStateRow struct {
+	ReactionsCount int32 `json:"reactions_count"`
+	ReactedByMe    bool  `json:"reacted_by_me"`
+}
+
+func (q *Queries) GetLeaderboardReactionState(ctx context.Context, arg GetLeaderboardReactionStateParams) (GetLeaderboardReactionStateRow, error) {
+	row := q.db.QueryRow(ctx, getLeaderboardReactionState, arg.UserID, arg.ResultID)
+	var i GetLeaderboardReactionStateRow
+	err := row.Scan(&i.ReactionsCount, &i.ReactedByMe)
+	return i, err
+}
+
+const getLeaderboardResultOwner = `-- name: GetLeaderboardResultOwner :one
+
+SELECT program_block_leaderboard_id, client_user_id
+FROM mentorix.program_block_leaderboard_results
+WHERE id = $1
+`
+
+type GetLeaderboardResultOwnerRow struct {
+	ProgramBlockLeaderboardID pgtype.UUID `json:"program_block_leaderboard_id"`
+	ClientUserID              pgtype.UUID `json:"client_user_id"`
+}
+
+// Reactions. The transaction locks the two user rows (key share, in id order), then the
+// result row. It takes no leaderboard lock.
+func (q *Queries) GetLeaderboardResultOwner(ctx context.Context, id pgtype.UUID) (GetLeaderboardResultOwnerRow, error) {
+	row := q.db.QueryRow(ctx, getLeaderboardResultOwner, id)
+	var i GetLeaderboardResultOwnerRow
+	err := row.Scan(&i.ProgramBlockLeaderboardID, &i.ClientUserID)
+	return i, err
+}
+
+const hasLeaderboardResult = `-- name: HasLeaderboardResult :one
+SELECT EXISTS (
+  SELECT 1 FROM mentorix.program_block_leaderboard_results
+  WHERE program_block_leaderboard_id = $1 AND client_user_id = $2
+)
+`
+
+type HasLeaderboardResultParams struct {
+	ProgramBlockLeaderboardID pgtype.UUID `json:"program_block_leaderboard_id"`
+	ClientUserID              pgtype.UUID `json:"client_user_id"`
+}
+
+func (q *Queries) HasLeaderboardResult(ctx context.Context, arg HasLeaderboardResultParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasLeaderboardResult, arg.ProgramBlockLeaderboardID, arg.ClientUserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const insertLeaderboardReaction = `-- name: InsertLeaderboardReaction :execrows
+INSERT INTO mentorix.program_block_leaderboard_result_reactions (
+  program_block_leaderboard_result_id, user_id, created_at
+) VALUES ($1, $2, $3)
+ON CONFLICT (program_block_leaderboard_result_id, user_id) DO NOTHING
+`
+
+type InsertLeaderboardReactionParams struct {
+	ResultID  pgtype.UUID `json:"result_id"`
+	UserID    pgtype.UUID `json:"user_id"`
+	CreatedAt time.Time   `json:"created_at"`
+}
+
+func (q *Queries) InsertLeaderboardReaction(ctx context.Context, arg InsertLeaderboardReactionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertLeaderboardReaction, arg.ResultID, arg.UserID, arg.CreatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const insertProgramBlockLeaderboard = `-- name: InsertProgramBlockLeaderboard :one
 INSERT INTO mentorix.program_block_leaderboards (program_id, block_key, title, score_type, created_by, modified_by)
 VALUES (
   $1, $2, $3, $4,
   $5, $5
 )
+RETURNING id
 `
 
 type InsertProgramBlockLeaderboardParams struct {
@@ -294,15 +402,17 @@ type InsertProgramBlockLeaderboardParams struct {
 	UserID    pgtype.UUID `json:"user_id"`
 }
 
-func (q *Queries) InsertProgramBlockLeaderboard(ctx context.Context, arg InsertProgramBlockLeaderboardParams) error {
-	_, err := q.db.Exec(ctx, insertProgramBlockLeaderboard,
+func (q *Queries) InsertProgramBlockLeaderboard(ctx context.Context, arg InsertProgramBlockLeaderboardParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, insertProgramBlockLeaderboard,
 		arg.ProgramID,
 		arg.BlockKey,
 		arg.Title,
 		arg.ScoreType,
 		arg.UserID,
 	)
-	return err
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const listClientParticipations = `-- name: ListClientParticipations :many
@@ -485,7 +595,9 @@ SELECT
   r.note,
   r.created_at AS submitted_at,
   r.modified_at,
-  rv.version_number
+  rv.version_number,
+  (SELECT count(*) FROM mentorix.program_block_leaderboard_result_reactions x
+   WHERE x.program_block_leaderboard_result_id = r.id AND x.removed_at IS NULL)::int AS reactions_count
 FROM mentorix.program_block_leaderboard_results r
 JOIN mentorix.users u ON u.id = r.client_user_id
 LEFT JOIN mentorix.user_avatars ua ON ua.user_id = u.id
@@ -517,6 +629,7 @@ type ListFormerLeaderboardResultsRow struct {
 	SubmittedAt    time.Time      `json:"submitted_at"`
 	ModifiedAt     time.Time      `json:"modified_at"`
 	VersionNumber  *int32         `json:"version_number"`
+	ReactionsCount int32          `json:"reactions_count"`
 }
 
 // Results of athletes who are not among the participants the caller has read.
@@ -546,6 +659,7 @@ func (q *Queries) ListFormerLeaderboardResults(ctx context.Context, arg ListForm
 			&i.SubmittedAt,
 			&i.ModifiedAt,
 			&i.VersionNumber,
+			&i.ReactionsCount,
 		); err != nil {
 			return nil, err
 		}
@@ -628,6 +742,41 @@ func (q *Queries) ListLeaderboardBlockExercises(ctx context.Context, programVers
 	return items, nil
 }
 
+const listLeaderboardParticipantsAmong = `-- name: ListLeaderboardParticipantsAmong :many
+SELECT p.client_user_id
+FROM mentorix.program_block_leaderboard_participants p
+JOIN mentorix.program_block_leaderboards l
+  ON l.id = p.program_block_leaderboard_id AND l.disabled_at IS NULL
+WHERE p.program_block_leaderboard_id = $1
+  AND p.client_user_id = ANY($2::uuid[])
+`
+
+type ListLeaderboardParticipantsAmongParams struct {
+	LeaderboardID pgtype.UUID   `json:"leaderboard_id"`
+	UserIds       []pgtype.UUID `json:"user_ids"`
+}
+
+// Which of the users take part in the leaderboard, while it is on.
+func (q *Queries) ListLeaderboardParticipantsAmong(ctx context.Context, arg ListLeaderboardParticipantsAmongParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listLeaderboardParticipantsAmong, arg.LeaderboardID, arg.UserIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var client_user_id pgtype.UUID
+		if err := rows.Scan(&client_user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, client_user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLeaderboardStandings = `-- name: ListLeaderboardStandings :many
 SELECT
   p.program_block_leaderboard_id AS leaderboard_id,
@@ -647,6 +796,13 @@ SELECT
   r.created_at AS submitted_at,
   r.modified_at,
   rv.version_number,
+  (SELECT count(*) FROM mentorix.program_block_leaderboard_result_reactions x
+   WHERE x.program_block_leaderboard_result_id = r.id AND x.removed_at IS NULL)::int AS reactions_count,
+  EXISTS (
+    SELECT 1 FROM mentorix.program_block_leaderboard_result_reactions x
+    WHERE x.program_block_leaderboard_result_id = r.id AND x.user_id = $1::uuid
+      AND x.removed_at IS NULL
+  ) AS reacted_by_me,
   (RANK() OVER (
     PARTITION BY p.program_block_leaderboard_id, (r.id IS NULL)
     ORDER BY r.rank_value
@@ -658,9 +814,14 @@ LEFT JOIN mentorix.program_block_leaderboard_results r
   ON r.program_block_leaderboard_id = p.program_block_leaderboard_id
   AND r.client_user_id = p.client_user_id
 LEFT JOIN mentorix.program_versions rv ON rv.id = r.program_version_id
-WHERE p.program_block_leaderboard_id = ANY($1::uuid[])
+WHERE p.program_block_leaderboard_id = ANY($2::uuid[])
 ORDER BY p.program_block_leaderboard_id, (r.id IS NULL), r.rank_value, r.created_at, r.id, u.display_name, u.id
 `
+
+type ListLeaderboardStandingsParams struct {
+	ViewerUserID   pgtype.UUID   `json:"viewer_user_id"`
+	LeaderboardIds []pgtype.UUID `json:"leaderboard_ids"`
+}
 
 type ListLeaderboardStandingsRow struct {
 	LeaderboardID  pgtype.UUID        `json:"leaderboard_id"`
@@ -680,13 +841,15 @@ type ListLeaderboardStandingsRow struct {
 	SubmittedAt    pgtype.Timestamptz `json:"submitted_at"`
 	ModifiedAt     pgtype.Timestamptz `json:"modified_at"`
 	VersionNumber  *int32             `json:"version_number"`
+	ReactionsCount int32              `json:"reactions_count"`
+	ReactedByMe    bool               `json:"reacted_by_me"`
 	Place          int32              `json:"place"`
 }
 
 // Every participant of the leaderboards, with the result when there is one. Ranked rows
 // come first in ranking order: equal results share a place, the earlier first.
-func (q *Queries) ListLeaderboardStandings(ctx context.Context, leaderboardIds []pgtype.UUID) ([]ListLeaderboardStandingsRow, error) {
-	rows, err := q.db.Query(ctx, listLeaderboardStandings, leaderboardIds)
+func (q *Queries) ListLeaderboardStandings(ctx context.Context, arg ListLeaderboardStandingsParams) ([]ListLeaderboardStandingsRow, error) {
+	rows, err := q.db.Query(ctx, listLeaderboardStandings, arg.ViewerUserID, arg.LeaderboardIds)
 	if err != nil {
 		return nil, err
 	}
@@ -712,6 +875,8 @@ func (q *Queries) ListLeaderboardStandings(ctx context.Context, leaderboardIds [
 			&i.SubmittedAt,
 			&i.ModifiedAt,
 			&i.VersionNumber,
+			&i.ReactionsCount,
+			&i.ReactedByMe,
 			&i.Place,
 		); err != nil {
 			return nil, err
@@ -821,6 +986,21 @@ func (q *Queries) LockLeaderboardForResult(ctx context.Context, id pgtype.UUID) 
 	return id, err
 }
 
+const lockLeaderboardResultForReaction = `-- name: LockLeaderboardResultForReaction :one
+SELECT reactions_notify_at
+FROM mentorix.program_block_leaderboard_results
+WHERE id = $1
+FOR NO KEY UPDATE
+`
+
+// Serializes the reactions on one result, and with them its notification time.
+func (q *Queries) LockLeaderboardResultForReaction(ctx context.Context, id pgtype.UUID) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, lockLeaderboardResultForReaction, id)
+	var reactions_notify_at pgtype.Timestamptz
+	err := row.Scan(&reactions_notify_at)
+	return reactions_notify_at, err
+}
+
 const lockProgramBlockLeaderboard = `-- name: LockProgramBlockLeaderboard :one
 SELECT id, score_type
 FROM mentorix.program_block_leaderboards
@@ -845,6 +1025,88 @@ func (q *Queries) LockProgramBlockLeaderboard(ctx context.Context, arg LockProgr
 	var i LockProgramBlockLeaderboardRow
 	err := row.Scan(&i.ID, &i.ScoreType)
 	return i, err
+}
+
+const lockUsersForKeyShare = `-- name: LockUsersForKeyShare :many
+SELECT id
+FROM mentorix.users
+WHERE id = ANY($1::uuid[])
+ORDER BY id
+FOR KEY SHARE
+`
+
+// In id order, the order the Telegram link merge locks two users in.
+func (q *Queries) LockUsersForKeyShare(ctx context.Context, userIds []pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, lockUsersForKeyShare, userIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const removeLeaderboardReaction = `-- name: RemoveLeaderboardReaction :exec
+UPDATE mentorix.program_block_leaderboard_result_reactions
+SET removed_at = $1::timestamptz
+WHERE program_block_leaderboard_result_id = $2 AND user_id = $3
+  AND removed_at IS NULL
+`
+
+type RemoveLeaderboardReactionParams struct {
+	RemovedAt time.Time   `json:"removed_at"`
+	ResultID  pgtype.UUID `json:"result_id"`
+	UserID    pgtype.UUID `json:"user_id"`
+}
+
+func (q *Queries) RemoveLeaderboardReaction(ctx context.Context, arg RemoveLeaderboardReactionParams) error {
+	_, err := q.db.Exec(ctx, removeLeaderboardReaction, arg.RemovedAt, arg.ResultID, arg.UserID)
+	return err
+}
+
+const restoreLeaderboardReaction = `-- name: RestoreLeaderboardReaction :exec
+UPDATE mentorix.program_block_leaderboard_result_reactions
+SET removed_at = NULL
+WHERE program_block_leaderboard_result_id = $1 AND user_id = $2
+  AND removed_at IS NOT NULL
+`
+
+type RestoreLeaderboardReactionParams struct {
+	ResultID pgtype.UUID `json:"result_id"`
+	UserID   pgtype.UUID `json:"user_id"`
+}
+
+// Puts a removed reaction back as it was: created_at stays, so no message counts it again.
+func (q *Queries) RestoreLeaderboardReaction(ctx context.Context, arg RestoreLeaderboardReactionParams) error {
+	_, err := q.db.Exec(ctx, restoreLeaderboardReaction, arg.ResultID, arg.UserID)
+	return err
+}
+
+const setLeaderboardResultReactionsNotifyAt = `-- name: SetLeaderboardResultReactionsNotifyAt :exec
+UPDATE mentorix.program_block_leaderboard_results
+SET reactions_notify_at = $1::timestamptz
+WHERE id = $2
+`
+
+type SetLeaderboardResultReactionsNotifyAtParams struct {
+	NotifyAt time.Time   `json:"notify_at"`
+	ID       pgtype.UUID `json:"id"`
+}
+
+// modified_at stays: it is the time of the athlete's own change.
+func (q *Queries) SetLeaderboardResultReactionsNotifyAt(ctx context.Context, arg SetLeaderboardResultReactionsNotifyAtParams) error {
+	_, err := q.db.Exec(ctx, setLeaderboardResultReactionsNotifyAt, arg.NotifyAt, arg.ID)
+	return err
 }
 
 const trainerOwnsProgram = `-- name: TrainerOwnsProgram :one

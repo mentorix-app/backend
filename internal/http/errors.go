@@ -61,6 +61,8 @@ const (
 	CodeBlockHasLeaderboard     = "block_has_leaderboard"
 	CodeLeaderboardNotFound     = "leaderboard_not_found"
 	CodeInvalidScore            = "invalid_score"
+	CodeLeaderboardLocked       = "leaderboard_locked"
+	CodeCannotReactOwnResult    = "cannot_react_own_result"
 
 	CodeAccountDeletionUnavailable    = "account_deletion_unavailable"
 	CodeAppleAuthorizationRequired    = "apple_authorization_required"

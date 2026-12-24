@@ -168,21 +168,31 @@ type MentorixProgramBlockLeaderboardParticipant struct {
 }
 
 type MentorixProgramBlockLeaderboardResult struct {
-	ID                        pgtype.UUID    `json:"id"`
-	ProgramBlockLeaderboardID pgtype.UUID    `json:"program_block_leaderboard_id"`
-	ClientUserID              pgtype.UUID    `json:"client_user_id"`
-	ProgramVersionID          pgtype.UUID    `json:"program_version_id"`
-	TimeSec                   *int32         `json:"time_sec"`
-	IsCapped                  bool           `json:"is_capped"`
-	Rounds                    *int32         `json:"rounds"`
-	Reps                      *int32         `json:"reps"`
-	LoadKg                    pgtype.Numeric `json:"load_kg"`
-	DistanceM                 *int32         `json:"distance_m"`
-	Calories                  *int32         `json:"calories"`
-	RankValue                 pgtype.Numeric `json:"rank_value"`
-	Note                      string         `json:"note"`
-	CreatedAt                 time.Time      `json:"created_at"`
-	ModifiedAt                time.Time      `json:"modified_at"`
+	ID                        pgtype.UUID        `json:"id"`
+	ProgramBlockLeaderboardID pgtype.UUID        `json:"program_block_leaderboard_id"`
+	ClientUserID              pgtype.UUID        `json:"client_user_id"`
+	ProgramVersionID          pgtype.UUID        `json:"program_version_id"`
+	TimeSec                   *int32             `json:"time_sec"`
+	IsCapped                  bool               `json:"is_capped"`
+	Rounds                    *int32             `json:"rounds"`
+	Reps                      *int32             `json:"reps"`
+	LoadKg                    pgtype.Numeric     `json:"load_kg"`
+	DistanceM                 *int32             `json:"distance_m"`
+	Calories                  *int32             `json:"calories"`
+	RankValue                 pgtype.Numeric     `json:"rank_value"`
+	Note                      string             `json:"note"`
+	CreatedAt                 time.Time          `json:"created_at"`
+	ModifiedAt                time.Time          `json:"modified_at"`
+	ReactionsNotifyAt         pgtype.Timestamptz `json:"reactions_notify_at"`
+}
+
+type MentorixProgramBlockLeaderboardResultReaction struct {
+	ID                              pgtype.UUID        `json:"id"`
+	ProgramBlockLeaderboardResultID pgtype.UUID        `json:"program_block_leaderboard_result_id"`
+	UserID                          pgtype.UUID        `json:"user_id"`
+	ReactionType                    string             `json:"reaction_type"`
+	CreatedAt                       time.Time          `json:"created_at"`
+	RemovedAt                       pgtype.Timestamptz `json:"removed_at"`
 }
 
 type MentorixProgramVersion struct {

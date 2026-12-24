@@ -102,20 +102,27 @@ WHERE status = 'pending'
   AND next_attempt_at <= $1
   AND created_at <= CASE
         WHEN event_type = 'trainer_reply' THEN $2::timestamptz
-        ELSE $3::timestamptz
+        WHEN event_type IN ('leaderboard_new', 'leaderboard_reactions') THEN $3::timestamptz
+        ELSE $4::timestamptz
       END
 `
 
 type ExpireNotificationsParams struct {
 	Now           time.Time `json:"now"`
 	ReplyCutoff   time.Time `json:"reply_cutoff"`
+	DelayedCutoff time.Time `json:"delayed_cutoff"`
 	ProgramCutoff time.Time `json:"program_cutoff"`
 }
 
 // Skips due rows that are too old to be worth sending. A leased row is not due, so a row
 // that is being sent is left alone.
 func (q *Queries) ExpireNotifications(ctx context.Context, arg ExpireNotificationsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, expireNotifications, arg.Now, arg.ReplyCutoff, arg.ProgramCutoff)
+	result, err := q.db.Exec(ctx, expireNotifications,
+		arg.Now,
+		arg.ReplyCutoff,
+		arg.DelayedCutoff,
+		arg.ProgramCutoff,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -130,6 +137,7 @@ WHERE id = $3
   AND user_id = $4
   AND attempts = $5
   AND status = 'pending'
+  AND ($1::text <> 'skipped' OR payload = $6::jsonb)
 `
 
 type FinishNotificationParams struct {
@@ -138,9 +146,12 @@ type FinishNotificationParams struct {
 	ID        pgtype.UUID `json:"id"`
 	UserID    pgtype.UUID `json:"user_id"`
 	Attempts  int32       `json:"attempts"`
+	Payload   []byte      `json:"payload"`
 }
 
-// Ends a row that will not be sent: status skipped or failed, with a reason code.
+// Ends a row that will not be sent: status skipped or failed, with a reason code. A skip is
+// decided from the payload, so it does not end a row whose payload was replaced since the
+// claim; that row is claimed again when the lease ends.
 func (q *Queries) FinishNotification(ctx context.Context, arg FinishNotificationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, finishNotification,
 		arg.Status,
@@ -148,11 +159,72 @@ func (q *Queries) FinishNotification(ctx context.Context, arg FinishNotification
 		arg.ID,
 		arg.UserID,
 		arg.Attempts,
+		arg.Payload,
 	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const getClockTimestamp = `-- name: GetClockTimestamp :one
+SELECT clock_timestamp()::timestamptz
+`
+
+// The database clock at the moment of the call, not at the start of the transaction. The
+// reactions of a result are dated and counted by it.
+func (q *Queries) GetClockTimestamp(ctx context.Context) (time.Time, error) {
+	row := q.db.QueryRow(ctx, getClockTimestamp)
+	var column_1 time.Time
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const getLeaderboardNotice = `-- name: GetLeaderboardNotice :one
+
+SELECT
+  l.title,
+  EXISTS (
+    SELECT 1 FROM mentorix.program_block_leaderboard_participants p
+    WHERE p.program_block_leaderboard_id = l.id
+      AND p.client_user_id = $1::uuid
+  ) AS takes_part
+FROM mentorix.program_block_leaderboards l
+WHERE l.id = $2
+  AND l.disabled_at IS NULL
+`
+
+type GetLeaderboardNoticeParams struct {
+	RecipientUserID pgtype.UUID `json:"recipient_user_id"`
+	LeaderboardID   pgtype.UUID `json:"leaderboard_id"`
+}
+
+type GetLeaderboardNoticeRow struct {
+	Title     string `json:"title"`
+	TakesPart bool   `json:"takes_part"`
+}
+
+// The send-time reads of the leaderboard events.
+// No row when the leaderboard is switched off or gone.
+func (q *Queries) GetLeaderboardNotice(ctx context.Context, arg GetLeaderboardNoticeParams) (GetLeaderboardNoticeRow, error) {
+	row := q.db.QueryRow(ctx, getLeaderboardNotice, arg.RecipientUserID, arg.LeaderboardID)
+	var i GetLeaderboardNoticeRow
+	err := row.Scan(&i.Title, &i.TakesPart)
+	return i, err
+}
+
+const getLeaderboardReactionsSince = `-- name: GetLeaderboardReactionsSince :one
+SELECT (payload->>'since')::timestamptz AS since
+FROM mentorix.notification_outbox
+WHERE dedupe_key = $1::text
+`
+
+// Where the window of a reactions message starts, by its dedupe key.
+func (q *Queries) GetLeaderboardReactionsSince(ctx context.Context, dedupeKey string) (time.Time, error) {
+	row := q.db.QueryRow(ctx, getLeaderboardReactionsSince, dedupeKey)
+	var since time.Time
+	err := row.Scan(&since)
+	return since, err
 }
 
 const getNotificationSettings = `-- name: GetNotificationSettings :one
@@ -264,31 +336,241 @@ func (q *Queries) GetTrainerReplyNotice(ctx context.Context, arg GetTrainerReply
 	return i, err
 }
 
+const insertLeaderboardNewNotifications = `-- name: InsertLeaderboardNewNotifications :exec
+
+INSERT INTO mentorix.notification_outbox (user_id, event_type, payload, dedupe_key, next_attempt_at)
+SELECT
+  u.id, 'leaderboard_new', $1::jsonb,
+  'leaderboard_new:' || $2::uuid::text || ':' || u.id::text,
+  $3::timestamptz
+FROM mentorix.program_block_leaderboard_participants p
+JOIN mentorix.users u ON u.id = p.client_user_id
+WHERE p.program_block_leaderboard_id = $2::uuid
+ORDER BY u.id
+FOR KEY SHARE OF u SKIP LOCKED
+ON CONFLICT (dedupe_key) DO NOTHING
+`
+
+type InsertLeaderboardNewNotificationsParams struct {
+	Payload       []byte      `json:"payload"`
+	LeaderboardID pgtype.UUID `json:"leaderboard_id"`
+	NextAttemptAt time.Time   `json:"next_attempt_at"`
+}
+
+// The next two write rows for athletes other than the one who made the change. SKIP LOCKED
+// leaves out anyone whose user row is locked: an account deletion, a trainer activation or
+// a Telegram link merge in progress. The change must not wait for it, nor fail because of
+// it. The athlete gets no message about it. The row lock holds the account until the commit.
+// One row for every participant of a leaderboard that was just created.
+func (q *Queries) InsertLeaderboardNewNotifications(ctx context.Context, arg InsertLeaderboardNewNotificationsParams) error {
+	_, err := q.db.Exec(ctx, insertLeaderboardNewNotifications, arg.Payload, arg.LeaderboardID, arg.NextAttemptAt)
+	return err
+}
+
+const insertLeaderboardOvertakenNotifications = `-- name: InsertLeaderboardOvertakenNotifications :exec
+WITH recipients AS (
+  SELECT u.id
+  FROM mentorix.users u
+  WHERE u.id = ANY($2::uuid[])
+  ORDER BY u.id
+  FOR KEY SHARE SKIP LOCKED
+), latest AS (
+  SELECT DISTINCT ON (o.user_id) o.id, o.user_id
+  FROM mentorix.notification_outbox o
+  JOIN recipients r ON r.id = o.user_id
+  WHERE o.event_type = 'leaderboard_overtaken'
+    AND o.payload->>'leaderboard_id' = $3::uuid::text
+    AND (o.status = 'pending' OR COALESCE(o.sent_at, o.created_at) > now() - interval '24 hours')
+  -- A link merge can leave an athlete two rows: one that used up the day comes first, then a
+  -- waiting one, so a skipped row is not queued next to it.
+  ORDER BY o.user_id, (o.status IN ('sent', 'failed')) DESC, (o.status = 'pending') DESC, o.created_at DESC
+), updated AS (
+  UPDATE mentorix.notification_outbox o
+  SET payload = $1::jsonb,
+      status = 'pending',
+      attempts = CASE WHEN o.status = 'skipped' THEN 0 ELSE o.attempts END,
+      next_attempt_at = CASE WHEN o.status = 'skipped' THEN now() ELSE o.next_attempt_at END,
+      last_error = CASE WHEN o.status = 'skipped' THEN '' ELSE o.last_error END,
+      -- The day and the time to live count from the event that is sent.
+      created_at = CASE WHEN o.status = 'skipped' THEN now() ELSE o.created_at END
+  FROM latest
+  WHERE o.id = latest.id
+    AND o.status IN ('pending', 'skipped')
+)
+INSERT INTO mentorix.notification_outbox (user_id, event_type, payload)
+SELECT r.id, 'leaderboard_overtaken', $1::jsonb
+FROM recipients r
+WHERE NOT EXISTS (SELECT 1 FROM latest l WHERE l.user_id = r.id)
+`
+
+type InsertLeaderboardOvertakenNotificationsParams struct {
+	Payload       []byte        `json:"payload"`
+	UserIds       []pgtype.UUID `json:"user_ids"`
+	LeaderboardID pgtype.UUID   `json:"leaderboard_id"`
+}
+
+// One row for an athlete and a leaderboard in 24 hours. A sent one uses up the day after it
+// was sent, a failed one the day after it was written, and a pending one counts however old
+// it is. A skipped one is queued again with the new event. A pending one only takes the new
+// payload: it may be claimed by a worker, which finishes it by its attempts, or waiting to
+// be retried, so its attempts and time stay. The caller holds the leaderboard row, so two
+// writes cannot both insert. Only the rows of the users locked here are touched.
+func (q *Queries) InsertLeaderboardOvertakenNotifications(ctx context.Context, arg InsertLeaderboardOvertakenNotificationsParams) error {
+	_, err := q.db.Exec(ctx, insertLeaderboardOvertakenNotifications, arg.Payload, arg.UserIds, arg.LeaderboardID)
+	return err
+}
+
 const insertNotification = `-- name: InsertNotification :exec
 
-INSERT INTO mentorix.notification_outbox (user_id, event_type, payload, dedupe_key)
-VALUES ($1, $2, $3, $4)
+INSERT INTO mentorix.notification_outbox (user_id, event_type, payload, dedupe_key, next_attempt_at)
+VALUES (
+  $1, $2, $3, $4,
+  COALESCE($5::timestamptz, now())
+)
 ON CONFLICT (dedupe_key) DO NOTHING
 `
 
 type InsertNotificationParams struct {
-	UserID    pgtype.UUID `json:"user_id"`
-	EventType string      `json:"event_type"`
-	Payload   []byte      `json:"payload"`
-	DedupeKey *string     `json:"dedupe_key"`
+	UserID        pgtype.UUID        `json:"user_id"`
+	EventType     string             `json:"event_type"`
+	Payload       []byte             `json:"payload"`
+	DedupeKey     *string            `json:"dedupe_key"`
+	NextAttemptAt pgtype.Timestamptz `json:"next_attempt_at"`
 }
 
 // Notification outbox and per-user notification settings.
 // Runs in the transaction of the change that caused the event. A repeat of the same event
-// (same dedupe_key) is ignored.
+// (same dedupe_key) is ignored. Without next_attempt_at the row is due at once.
 func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotificationParams) error {
 	_, err := q.db.Exec(ctx, insertNotification,
 		arg.UserID,
 		arg.EventType,
 		arg.Payload,
 		arg.DedupeKey,
+		arg.NextAttemptAt,
 	)
 	return err
+}
+
+const listLeaderboardNoticeReactors = `-- name: ListLeaderboardNoticeReactors :many
+SELECT (CASE WHEN p.client_user_id IS NULL THEN '' ELSE u.display_name END)::text AS display_name
+FROM mentorix.program_block_leaderboard_result_reactions x
+JOIN mentorix.program_block_leaderboard_results r ON r.id = x.program_block_leaderboard_result_id
+JOIN mentorix.users u ON u.id = x.user_id
+LEFT JOIN mentorix.program_block_leaderboard_participants p
+  ON p.program_block_leaderboard_id = r.program_block_leaderboard_id AND p.client_user_id = x.user_id
+WHERE x.program_block_leaderboard_result_id = $1
+  AND x.removed_at IS NULL
+  AND x.created_at >= $2::timestamptz
+  AND x.created_at < $3::timestamptz
+ORDER BY (p.client_user_id IS NULL), (btrim(u.display_name) = ''), x.created_at, x.id
+`
+
+type ListLeaderboardNoticeReactorsParams struct {
+	ResultID pgtype.UUID `json:"result_id"`
+	Since    time.Time   `json:"since"`
+	Until    time.Time   `json:"until"`
+}
+
+// One row per reaction created from since up to, not including, until and not removed:
+// the earliest first, those without a name last. An athlete who no longer takes part
+// comes after everyone and without a name. A deleted account takes its reactions with it.
+func (q *Queries) ListLeaderboardNoticeReactors(ctx context.Context, arg ListLeaderboardNoticeReactorsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listLeaderboardNoticeReactors, arg.ResultID, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var display_name string
+		if err := rows.Scan(&display_name); err != nil {
+			return nil, err
+		}
+		items = append(items, display_name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLeaderboardNoticeStandings = `-- name: ListLeaderboardNoticeStandings :many
+SELECT s.client_user_id, s.display_name, s.has_result, s.place
+FROM (
+  SELECT
+    p.client_user_id,
+    u.display_name,
+    (r.id IS NOT NULL)::boolean AS has_result,
+    (RANK() OVER (PARTITION BY (r.id IS NULL) ORDER BY r.rank_value))::int AS place
+  FROM mentorix.program_block_leaderboard_participants p
+  JOIN mentorix.users u ON u.id = p.client_user_id
+  LEFT JOIN mentorix.program_block_leaderboard_results r
+    ON r.program_block_leaderboard_id = p.program_block_leaderboard_id
+    AND r.client_user_id = p.client_user_id
+  WHERE p.program_block_leaderboard_id = $1
+) s
+WHERE s.client_user_id = ANY($2::uuid[])
+`
+
+type ListLeaderboardNoticeStandingsParams struct {
+	LeaderboardID pgtype.UUID   `json:"leaderboard_id"`
+	UserIds       []pgtype.UUID `json:"user_ids"`
+}
+
+type ListLeaderboardNoticeStandingsRow struct {
+	ClientUserID pgtype.UUID `json:"client_user_id"`
+	DisplayName  string      `json:"display_name"`
+	HasResult    bool        `json:"has_result"`
+	Place        int32       `json:"place"`
+}
+
+// The participants among the users, with the place the ranking gives them: the same
+// participants and the same order as ListLeaderboardStandings.
+func (q *Queries) ListLeaderboardNoticeStandings(ctx context.Context, arg ListLeaderboardNoticeStandingsParams) ([]ListLeaderboardNoticeStandingsRow, error) {
+	rows, err := q.db.Query(ctx, listLeaderboardNoticeStandings, arg.LeaderboardID, arg.UserIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLeaderboardNoticeStandingsRow{}
+	for rows.Next() {
+		var i ListLeaderboardNoticeStandingsRow
+		if err := rows.Scan(
+			&i.ClientUserID,
+			&i.DisplayName,
+			&i.HasResult,
+			&i.Place,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockLeaderboardResultForNotice = `-- name: LockLeaderboardResultForNotice :one
+SELECT id
+FROM mentorix.program_block_leaderboard_results
+WHERE id = $1 AND client_user_id = $2
+FOR SHARE
+`
+
+type LockLeaderboardResultForNoticeParams struct {
+	ResultID    pgtype.UUID `json:"result_id"`
+	OwnerUserID pgtype.UUID `json:"owner_user_id"`
+}
+
+// Waits for a reaction that is being written: it holds the row FOR NO KEY UPDATE. Read the
+// clock and count in later statements, so they see what it committed.
+func (q *Queries) LockLeaderboardResultForNotice(ctx context.Context, arg LockLeaderboardResultForNoticeParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockLeaderboardResultForNotice, arg.ResultID, arg.OwnerUserID)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const markNotificationSent = `-- name: MarkNotificationSent :execrows

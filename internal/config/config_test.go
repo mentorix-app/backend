@@ -607,3 +607,41 @@ func TestLoad_featureFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_appLinkBaseURL(t *testing.T) {
+	for raw, want := range map[string]string{
+		"":                                "",
+		" https://app.example.com ":       "https://app.example.com",
+		"https://app.example.com/":        "https://app.example.com",
+		"https://app.example.com/links//": "https://app.example.com/links",
+		"https://app.example.com:8443":    "https://app.example.com:8443",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			setMinimalEnv(t)
+			t.Setenv("APP_LINK_BASE_URL", raw)
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.AppLinkBaseURL != want {
+				t.Errorf("AppLinkBaseURL = %q, want %q", cfg.AppLinkBaseURL, want)
+			}
+		})
+	}
+}
+
+func TestLoad_appLinkBaseURL_invalid(t *testing.T) {
+	for _, raw := range []string{
+		"app.example.com", "http://app.example.com", "mentorix://open", "https://",
+		"https://app.example.com?x=1", "https://app.example.com?", "https://app.example.com#top",
+		"https://user@app.example.com", "https://:443",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			setMinimalEnv(t)
+			t.Setenv("APP_LINK_BASE_URL", raw)
+			if _, err := Load(); err == nil {
+				t.Fatalf("expected error for %q", raw)
+			}
+		})
+	}
+}

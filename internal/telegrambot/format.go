@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/uuid"
+
+	"mentorix-backend/internal/leaderboard"
 	"mentorix-backend/internal/program"
 	"mentorix-backend/internal/trainerclient"
 )
@@ -38,12 +41,15 @@ func formatProgramWeekPicker(weekNumber int) string {
 }
 
 func formatProgramDay(weekNumber, dayNumber int, day program.Day) string {
-	return strings.Join(formatProgramDayParts(weekNumber, dayNumber, day), messageSeparator)
+	return strings.Join(formatProgramDayParts(weekNumber, dayNumber, day, nil), messageSeparator)
 }
 
 // formatProgramDayParts returns the day header followed by one text per
-// non-empty block; formatProgramDay joins them with a blank line.
-func formatProgramDayParts(weekNumber, dayNumber int, day program.Day) []string {
+// non-empty block; formatProgramDay joins them with a blank line. A block with a
+// leaderboard starts with its title, and is shown for it alone when it has nothing else.
+func formatProgramDayParts(
+	weekNumber, dayNumber int, day program.Day, boards map[uuid.UUID]leaderboard.BlockRef,
+) []string {
 	header := fmt.Sprintf("📆 Неделя %d / День %d", weekNumber, dayNumber)
 	if !dayHasExercises(day) && dayHasNote(day) {
 		header += messageSeparator + restDayLabel
@@ -51,7 +57,12 @@ func formatProgramDayParts(weekNumber, dayNumber int, day program.Day) []string 
 	parts := make([]string, 0, len(day.Blocks)+1)
 	parts = append(parts, header)
 	for _, block := range day.Blocks {
-		if text := formatBlock(block); text != "" {
+		text := formatBlock(block)
+		if board, ok := boards[block.BlockKey]; ok {
+			trophy := leaderboardIcon + escapeTelegramMarkdown(leaderboardTitle(board.Title))
+			text = strings.TrimSuffix(trophy+"\n"+text, "\n")
+		}
+		if text != "" {
 			parts = append(parts, text)
 		}
 	}

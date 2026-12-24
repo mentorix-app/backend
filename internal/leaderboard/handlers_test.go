@@ -21,6 +21,7 @@ type fakeAPI struct {
 	calls     int
 	programID *uuid.UUID
 	request   ResultRequest
+	reaction  string
 }
 
 func (f *fakeAPI) List(_ context.Context, _ uuid.UUID, programID *uuid.UUID) (ListResponse, error) {
@@ -43,6 +44,18 @@ func (f *fakeAPI) PutResult(_ context.Context, _, _ uuid.UUID, req ResultRequest
 func (f *fakeAPI) DeleteResult(context.Context, uuid.UUID, uuid.UUID) error {
 	f.calls++
 	return f.err
+}
+
+func (f *fakeAPI) PutReaction(context.Context, uuid.UUID, uuid.UUID) (ReactionState, error) {
+	f.calls++
+	f.reaction = "put"
+	return ReactionState{ReactionsCount: 1, ReactedByMe: true}, f.err
+}
+
+func (f *fakeAPI) DeleteReaction(context.Context, uuid.UUID, uuid.UUID) (ReactionState, error) {
+	f.calls++
+	f.reaction = "delete"
+	return ReactionState{}, f.err
 }
 
 func (f *fakeAPI) TrainerList(context.Context, uuid.UUID, uuid.UUID) (TrainerListResponse, error) {
@@ -96,6 +109,8 @@ var routes = map[string]struct {
 	"get":             {func(h *Handlers) echo.HandlerFunc { return h.Get }, []string{"leaderboard_id"}, 200},
 	"put":             {func(h *Handlers) echo.HandlerFunc { return h.PutResult }, []string{"leaderboard_id"}, 200},
 	"delete":          {func(h *Handlers) echo.HandlerFunc { return h.DeleteResult }, []string{"leaderboard_id"}, 204},
+	"put reaction":    {func(h *Handlers) echo.HandlerFunc { return h.PutReaction }, []string{"result_id"}, 200},
+	"delete reaction": {func(h *Handlers) echo.HandlerFunc { return h.DeleteReaction }, []string{"result_id"}, 200},
 	"trainer list":    {func(h *Handlers) echo.HandlerFunc { return h.TrainerList }, []string{"program_id"}, 200},
 	"trainer ranking": {func(h *Handlers) echo.HandlerFunc { return h.TrainerRanking }, []string{"program_id", "leaderboard_id"}, 200},
 }
@@ -136,6 +151,8 @@ func TestHandlers_statusAndCodes(t *testing.T) {
 			{ErrProgramChanged, 409, "program_changed"},
 			{ErrInvalidScore, 400, "invalid_score"},
 			{ErrInvalidInput, 400, "bad_request"},
+			{ErrLocked, 403, "leaderboard_locked"},
+			{ErrOwnResult, 422, "cannot_react_own_result"},
 			{errors.New("secret cause"), 500, "internal_error"},
 		} {
 			rec := serve(&fakeAPI{err: tc.err}, route.handle, "/", body, params, true)
@@ -182,6 +199,23 @@ func TestHandlers_PutResult_body(t *testing.T) {
 		api := &fakeAPI{}
 		if rec := serve(api, put, "/", body, params, true); rec.Code != 400 || api.calls != 0 {
 			t.Errorf("%s: %d after %d calls", name, rec.Code, api.calls)
+		}
+	}
+}
+
+func TestHandlers_reaction_body(t *testing.T) {
+	params := map[string]string{"result_id": uuid.NewString()}
+	for name, want := range map[string]string{
+		"put reaction":    `{"reactions_count":1,"reacted_by_me":true}`,
+		"delete reaction": `{"reactions_count":0,"reacted_by_me":false}`,
+	} {
+		api := &fakeAPI{}
+		rec := serve(api, routes[name].handle, "/", "", params, true)
+		if got := strings.TrimSpace(rec.Body.String()); rec.Code != 200 || got != want {
+			t.Errorf("%s: %d %s", name, rec.Code, got)
+		}
+		if !strings.HasPrefix(name, api.reaction) {
+			t.Errorf("%s called %q", name, api.reaction)
 		}
 	}
 }

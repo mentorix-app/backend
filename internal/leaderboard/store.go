@@ -103,8 +103,9 @@ func numeric(v float64) (pgtype.Numeric, error) {
 }
 
 // standings returns, per leaderboard, every participant with their result, in ranking
-// order. One query whatever the number of leaderboards.
-func standings(ctx context.Context, q *sqlc.Queries, leaderboardIDs []uuid.UUID) (map[uuid.UUID][]standing, error) {
+// order. One query whatever the number of leaderboards. viewer is who ReactedByMe is about,
+// uuid.Nil for nobody.
+func standings(ctx context.Context, q *sqlc.Queries, viewer uuid.UUID, leaderboardIDs []uuid.UUID) (map[uuid.UUID][]standing, error) {
 	out := make(map[uuid.UUID][]standing, len(leaderboardIDs))
 	if len(leaderboardIDs) == 0 {
 		return out, nil
@@ -113,7 +114,9 @@ func standings(ctx context.Context, q *sqlc.Queries, leaderboardIDs []uuid.UUID)
 	for _, id := range leaderboardIDs {
 		ids = append(ids, pgconv.ToPGUUID(id))
 	}
-	rows, err := q.ListLeaderboardStandings(ctx, ids)
+	rows, err := q.ListLeaderboardStandings(ctx, sqlc.ListLeaderboardStandingsParams{
+		ViewerUserID: pgconv.ToPGUUID(viewer), LeaderboardIds: ids,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list standings: %w", err)
 	}
@@ -138,6 +141,9 @@ func standings(ctx context.Context, q *sqlc.Queries, leaderboardIDs []uuid.UUID)
 				VersionNumber: intPtr(r.VersionNumber),
 				SubmittedAt:   r.SubmittedAt.Time.UTC(),
 				ModifiedAt:    r.ModifiedAt.Time.UTC(),
+
+				ReactionsCount: int(r.ReactionsCount),
+				ReactedByMe:    r.ReactedByMe,
 			}
 			if r.Note != nil {
 				s.Result.Note = *r.Note

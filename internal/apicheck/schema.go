@@ -82,6 +82,7 @@ func schemaBindings() []schemaBinding {
 		{name: "ClientLeaderboardMyResult", typ: reflect.TypeOf(leaderboard.MyResult{})},
 		{name: "ClientLeaderboardEntry", typ: reflect.TypeOf(leaderboard.Entry{})},
 		{name: "ClientLeaderboard", typ: reflect.TypeOf(leaderboard.Ranking{})},
+		{name: "ClientLeaderboardReaction", typ: reflect.TypeOf(leaderboard.ReactionState{})},
 		{name: "ClientLeaderboardResultResponse", typ: reflect.TypeOf(leaderboard.ResultResponse{})},
 		{name: "ClientLeaderboardResultRequest", typ: reflect.TypeOf(leaderboard.ResultRequest{})},
 		{name: "TrainerLeaderboardItem", typ: reflect.TypeOf(leaderboard.TrainerListItem{})},

@@ -21,10 +21,14 @@ var (
 	ErrProgramChanged = errors.New("program changed")
 	// ErrInvalidScore marks a score that does not fit the leaderboard.
 	ErrInvalidScore = errors.New("invalid score")
+	// ErrLocked means the caller has no result there, so the ranking is closed to them.
+	ErrLocked = errors.New("leaderboard is locked")
+	// ErrOwnResult means the reaction is on the caller's own result.
+	ErrOwnResult = errors.New("cannot react to your own result")
 )
 
 // MaxNoteLen is the longest note on a result, in characters.
-const MaxNoteLen = 500
+const MaxNoteLen = 1000
 
 // NormalizeNote returns the trimmed note. It may be empty and may hold line breaks and
 // tabs, no other C0 control character.
@@ -190,6 +194,12 @@ type ResultResponse struct {
 	PreviousRank *int `json:"previous_rank"`
 }
 
+// ReactionState is the answer to putting or taking back a reaction.
+type ReactionState struct {
+	ReactionsCount int  `json:"reactions_count"`
+	ReactedByMe    bool `json:"reacted_by_me"`
+}
+
 // TrainerListItem is one leaderboard of a program for its trainer.
 type TrainerListItem struct {
 	LeaderboardID uuid.UUID `json:"leaderboard_id"`
@@ -315,4 +325,7 @@ type storedResult struct {
 	VersionNumber *int
 	SubmittedAt   time.Time
 	ModifiedAt    time.Time
+	// ReactionsCount includes reactions of athletes who no longer take part.
+	ReactionsCount int
+	ReactedByMe    bool
 }

@@ -122,10 +122,7 @@ func classify(device sqlc.ListActivePushDevicesRow, res apns.Response) (verdict,
 
 // pushAll sends the message to the devices at the same time. ctx bounds all of them.
 func (w *Worker) pushAll(ctx context.Context, row sqlc.ClaimNotificationRow, d delivery, log *slog.Logger) ([]deviceResult, error) {
-	ttl := programEventTTL
-	if row.EventType == eventTrainerReply {
-		ttl = trainerReplyTTL
-	}
+	ttl := eventTTL(row.EventType)
 	notifications := make([]apns.Notification, len(d.devices))
 	for i, device := range d.devices {
 		payload, err := d.push.payload(row.EventType, device.Locale)

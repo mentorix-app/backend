@@ -14,6 +14,7 @@ import (
 	"mentorix-backend/internal/db/sqlc"
 	"mentorix-backend/internal/notification"
 	"mentorix-backend/internal/program"
+	"mentorix-backend/internal/telegramnotify"
 	"mentorix-backend/internal/workoutcomment"
 )
 
@@ -29,7 +30,7 @@ type recordingTelegram struct {
 	during   func()
 }
 
-func (r *recordingTelegram) SendMessage(_ context.Context, chatID int64, text string) error {
+func (r *recordingTelegram) SendMessage(_ context.Context, chatID int64, text string, _ ...telegramnotify.LinkButton) error {
 	if r.during != nil {
 		r.during()
 	}

@@ -83,7 +83,7 @@ func backoff(attempts int32) time.Duration {
 	return min(d, backoffMax)
 }
 
-// errNotSendable ends a row for a reason that is not a failure.
+// errNotSendable settles a row without a send, for a reason that is not a failure.
 type errNotSendable struct{ outcome outcome }
 
 func (e errNotSendable) Error() string { return e.outcome.reason }
@@ -130,7 +130,15 @@ func (w *Worker) sendTelegram(ctx context.Context, row sqlc.ClaimNotificationRow
 	if now := w.now(); now.Before(w.pausedUntil) {
 		return paused("telegram paused", w.pausedUntil.Sub(now))
 	}
-	if err := w.sender.SendMessage(ctx, d.chatID, d.text); err != nil {
+	err := w.sender.SendMessage(ctx, d.chatID, d.text, d.buttons...)
+	// Telegram refused the message, so nothing arrived: a button it does not take must not
+	// cost the notification.
+	if len(d.buttons) > 0 && refused(err) {
+		w.log.Warn("telegram button refused, sending without it", "notification_id", pgconv.FromPGUUID(row.ID),
+			"event_type", row.EventType, "error", err)
+		err = w.sender.SendMessage(ctx, d.chatID, d.text)
+	}
+	if err != nil {
 		out := sendFailure(row, err)
 		if w.push != nil && out.reason == "timeout" {
 			out.pause = unreachablePause
@@ -138,6 +146,12 @@ func (w *Worker) sendTelegram(ctx context.Context, row sqlc.ClaimNotificationRow
 		return out
 	}
 	return outcome{status: statusSent, channel: channelTelegram}
+}
+
+// refused reports whether Telegram answered 400.
+func refused(err error) bool {
+	var apiErr *tgbotapi.Error
+	return errors.As(err, &apiErr) && apiErr.Code == http.StatusBadRequest
 }
 
 // panicDetail describes a recovered panic for the log. Its value can quote anything, so
@@ -179,8 +193,9 @@ type notice struct {
 
 // content is one event as both channels say it.
 type content struct {
-	text string // Telegram
-	push pushMessage
+	text    string                      // Telegram
+	buttons []telegramnotify.LinkButton // Telegram
+	push    pushMessage
 }
 
 // delivery is everything a send needs, read before it, so that no database connection is
@@ -285,6 +300,12 @@ func (w *Worker) notice(row sqlc.ClaimNotificationRow) (notice, error) {
 			wanted:  func(s sqlc.GetNotificationSettingsRow) bool { return s.TrainerReplies },
 			content: func(ctx context.Context) (content, error) { return w.replyContent(ctx, row.UserID, ev) },
 		}, nil
+	case eventLeaderboardNew:
+		return w.newLeaderboardNotice(row)
+	case eventLeaderboardOvertaken:
+		return w.overtakenNotice(row)
+	case eventLeaderboardReactions:
+		return w.reactionsNotice(row)
 	default:
 		return notice{}, fmt.Errorf("%w: unknown event type %q", errRender, row.EventType)
 	}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	"github.com/google/uuid"
 
 	"mentorix-backend/internal/telegram"
 )
@@ -81,5 +82,47 @@ func TestSender_stopsWithTheContext(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("SendMessage ignored the context")
+	}
+}
+
+func TestSender_postsURLButtons(t *testing.T) {
+	var form url.Values
+	sender := fakeTelegram(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		form, _ = url.ParseQuery(string(body))
+		_, _ = io.WriteString(w, `{"ok":true,"result":true}`)
+	})
+	button := LinkButton{Text: OpenInAppLabel, URL: ArenaURL("https://app.example.com", uuid.Nil)}
+
+	if err := sender.SendMessage(context.Background(), 42, "a *b* _c", button); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	want := `{"inline_keyboard":[[{"text":"Открыть в приложении","url":"https://app.example.com/open/arena/00000000-0000-0000-0000-000000000000"}]]}`
+	if form.Get("reply_markup") != want || form.Get("parse_mode") != "" || form.Get("text") != "a *b* _c" {
+		t.Fatalf("form = %v", form)
+	}
+
+	if err := sender.SendMessage(context.Background(), 42, "text"); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	if form.Has("reply_markup") {
+		t.Errorf("a keyboard without a button: %v", form)
+	}
+}
+
+// A display name can hold a link: it must not bring a preview card.
+func TestSender_turnsTheWebPagePreviewOff(t *testing.T) {
+	var form url.Values
+	sender := fakeTelegram(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		form, _ = url.ParseQuery(string(body))
+		_, _ = io.WriteString(w, `{"ok":true,"result":true}`)
+	})
+
+	if err := sender.SendMessage(context.Background(), 42, "example.com теперь выше тебя"); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	if form.Get("disable_web_page_preview") != "true" {
+		t.Errorf("form = %v", form)
 	}
 }

@@ -12,13 +12,16 @@ import (
 	"github.com/google/uuid"
 
 	"mentorix-backend/internal/notification"
+	"mentorix-backend/internal/telegramnotify"
 	"mentorix-backend/internal/workoutcomment"
 )
 
 // funcSender is a Telegram stand-in that does what the test says.
 type funcSender func(ctx context.Context) error
 
-func (s funcSender) SendMessage(ctx context.Context, _ int64, _ string) error { return s(ctx) }
+func (s funcSender) SendMessage(ctx context.Context, _ int64, _ string, _ ...telegramnotify.LinkButton) error {
+	return s(ctx)
+}
 
 // refuseMarkingSent makes every "sent" mark fail until the returned function is called.
 func refuseMarkingSent(t *testing.T, f notifyFixture) (allow func()) {

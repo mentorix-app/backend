@@ -10,6 +10,7 @@ import (
 	"mentorix-backend/internal/avatar"
 	"mentorix-backend/internal/db/pgconv"
 	"mentorix-backend/internal/db/sqlc"
+	"mentorix-backend/internal/notification"
 )
 
 // Service is the Arena of the athlete and the trainer. It is safe for concurrent use.
@@ -43,7 +44,7 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, programID *uuid.UU
 	for _, p := range found {
 		ids = append(ids, p.LeaderboardID)
 	}
-	rows, err := standings(ctx, s.store.q, ids)
+	rows, err := standings(ctx, s.store.q, userID, ids)
 	if err != nil {
 		return ListResponse{}, err
 	}
@@ -65,7 +66,7 @@ func (s *Service) Get(ctx context.Context, userID, leaderboardID uuid.UUID) (Ran
 	if err != nil {
 		return Ranking{}, err
 	}
-	rows, err := standings(ctx, s.store.q, []uuid.UUID{leaderboardID})
+	rows, err := standings(ctx, s.store.q, userID, []uuid.UUID{leaderboardID})
 	if err != nil {
 		return Ranking{}, err
 	}
@@ -90,7 +91,7 @@ func (s *Service) PutResult(ctx context.Context, userID, leaderboardID uuid.UUID
 
 	var previousRank *int
 	err = s.store.withResultLock(ctx, userID, leaderboardID, func(q *sqlc.Queries, p participation) error {
-		rows, err := standings(ctx, q, []uuid.UUID{leaderboardID})
+		rows, err := standings(ctx, q, userID, []uuid.UUID{leaderboardID})
 		if err != nil {
 			return err
 		}
@@ -106,7 +107,10 @@ func (s *Service) PutResult(ctx context.Context, userID, leaderboardID uuid.UUID
 		if err != nil || !write {
 			return err
 		}
-		return upsertResult(ctx, q, userID, p, req)
+		if err := upsertResult(ctx, q, userID, p, req); err != nil {
+			return err
+		}
+		return notifyOvertaken(ctx, q, userID, leaderboardID, rows[leaderboardID])
 	})
 	if err != nil {
 		return ResultResponse{}, err
@@ -133,4 +137,19 @@ func (s *Service) DeleteResult(ctx context.Context, userID, leaderboardID uuid.U
 		return fmt.Errorf("delete result: %w", err)
 	}
 	return nil
+}
+
+// notifyOvertaken writes, in the transaction of a result write, the notifications for those
+// it moved down. before is the standings read ahead of the write, under the same lock.
+func notifyOvertaken(ctx context.Context, q *sqlc.Queries, writer, leaderboardID uuid.UUID, before []standing) error {
+	after, err := standings(ctx, q, writer, []uuid.UUID{leaderboardID})
+	if err != nil {
+		return err
+	}
+	passed := overtaken(before, after[leaderboardID], writer)
+	if len(passed) == 0 {
+		return nil
+	}
+	return notification.EnqueueLeaderboardOvertaken(ctx, q, passed,
+		notification.LeaderboardOvertaken{LeaderboardID: leaderboardID, ByUserID: writer})
 }

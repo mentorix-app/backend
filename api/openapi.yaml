@@ -3472,6 +3472,100 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /client/leaderboard-results/{result_id}/reaction:
+    parameters:
+      - name: result_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags: [client]
+      summary: Put a fire on another athlete's result
+      description: >
+        No body. A repeat changes nothing. The owner of the result is told, at most
+        once an hour for one result, and not again about a fire that was taken back
+        after its message was due. The checks run in the order 404, 422, 403.
+      operationId: clientPutLeaderboardReaction
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The reactions on the result now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientLeaderboardReaction"
+        "400":
+          description: Invalid id (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The caller has no result on this leaderboard (code `leaderboard_locked`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: No such result, its leaderboard is off, or the caller or its owner takes no part (code `leaderboard_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: The result is the caller's own (code `cannot_react_own_result`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [client]
+      summary: Take the caller's fire back
+      description: >
+        A repeat, or a result with no fire of the caller's, changes nothing. The
+        checks are those of putting one.
+      operationId: clientDeleteLeaderboardReaction
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The reactions on the result now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientLeaderboardReaction"
+        "400":
+          description: Invalid id (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The caller has no result on this leaderboard (code `leaderboard_locked`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: No such result, its leaderboard is off, or the caller or its owner takes no part (code `leaderboard_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: The result is the caller's own (code `cannot_react_own_result`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /trainer/programs/{program_id}/leaderboards:
     parameters:
       - name: program_id
@@ -5930,7 +6024,8 @@ components:
             - $ref: "#/components/schemas/LeaderboardScore"
         my_reactions_count:
           type: integer
-          description: Always 0 for now.
+          description: >-
+            Reactions on the caller's result; 0 while locked.
         top:
           type: array
           items:
@@ -6026,10 +6121,18 @@ components:
           type: boolean
         reactions_count:
           type: integer
-          description: Always 0 for now.
+          description: Reactions on this result, also of athletes who left the program since.
         reacted_by_me:
           type: boolean
-          description: Always false for now.
+
+    ClientLeaderboardReaction:
+      type: object
+      required: [reactions_count, reacted_by_me]
+      properties:
+        reactions_count:
+          type: integer
+        reacted_by_me:
+          type: boolean
 
     ClientLeaderboard:
       type: object
@@ -6132,7 +6235,7 @@ components:
           nullable: true
         note:
           type: string
-          maxLength: 500
+          maxLength: 1000
           description: Trimmed; line breaks and tabs are the only control characters allowed.
 
     TrainerLeaderboardItem:
@@ -6221,7 +6324,7 @@ components:
           type: boolean
         reactions_count:
           type: integer
-          description: Always 0 for now.
+          description: Reactions on this result, also of athletes who left the program since.
         hidden:
           nullable: true
           description: Always null for now.

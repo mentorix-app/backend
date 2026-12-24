@@ -19,6 +19,8 @@ type api interface {
 	Get(ctx context.Context, userID, leaderboardID uuid.UUID) (Ranking, error)
 	PutResult(ctx context.Context, userID, leaderboardID uuid.UUID, req ResultRequest) (ResultResponse, error)
 	DeleteResult(ctx context.Context, userID, leaderboardID uuid.UUID) error
+	PutReaction(ctx context.Context, userID, resultID uuid.UUID) (ReactionState, error)
+	DeleteReaction(ctx context.Context, userID, resultID uuid.UUID) (ReactionState, error)
 	TrainerList(ctx context.Context, trainerUserID, programID uuid.UUID) (TrainerListResponse, error)
 	TrainerRanking(ctx context.Context, trainerUserID, programID, leaderboardID uuid.UUID) (TrainerRanking, error)
 }
@@ -42,6 +44,9 @@ func (h *Handlers) Mount(e *echo.Echo) {
 	e.GET("/client/leaderboards/:leaderboard_id", h.Get, jwt)
 	e.PUT("/client/leaderboards/:leaderboard_id/result", h.PutResult, jwt, middleware.BodyLimit("16K"))
 	e.DELETE("/client/leaderboards/:leaderboard_id/result", h.DeleteResult, jwt)
+
+	e.PUT("/client/leaderboard-results/:result_id/reaction", h.PutReaction, jwt)
+	e.DELETE("/client/leaderboard-results/:result_id/reaction", h.DeleteReaction, jwt)
 
 	trainer := auth.TrainerMiddleware(h.pool)
 	e.GET("/trainer/programs/:program_id/leaderboards", h.TrainerList, jwt, trainer)
@@ -131,6 +136,28 @@ func (h *Handlers) DeleteResult(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+func (h *Handlers) PutReaction(c echo.Context) error {
+	return h.reaction(c, h.svc.PutReaction)
+}
+
+func (h *Handlers) DeleteReaction(c echo.Context) error {
+	return h.reaction(c, h.svc.DeleteReaction)
+}
+
+func (h *Handlers) reaction(
+	c echo.Context, apply func(context.Context, uuid.UUID, uuid.UUID) (ReactionState, error),
+) error {
+	userID, path, err := ids(c, "result_id")
+	if err != nil {
+		return err
+	}
+	out, err := apply(c.Request().Context(), userID, path[0])
+	if err != nil {
+		return apiError(err)
+	}
+	return c.JSON(http.StatusOK, out)
+}
+
 func (h *Handlers) TrainerList(c echo.Context) error {
 	userID, path, err := ids(c, "program_id")
 	if err != nil {
@@ -167,6 +194,10 @@ func apiError(err error) *echo.HTTPError {
 		return httpx.NewError(http.StatusConflict, httpx.CodeProgramChanged, ErrProgramChanged.Error())
 	case errors.Is(err, ErrInvalidScore):
 		return httpx.NewError(http.StatusBadRequest, httpx.CodeInvalidScore, err.Error())
+	case errors.Is(err, ErrLocked):
+		return httpx.NewError(http.StatusForbidden, httpx.CodeLeaderboardLocked, ErrLocked.Error())
+	case errors.Is(err, ErrOwnResult):
+		return httpx.NewError(http.StatusUnprocessableEntity, httpx.CodeCannotReactOwnResult, ErrOwnResult.Error())
 	case errors.Is(err, ErrInvalidInput):
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	default:

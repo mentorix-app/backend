@@ -18,6 +18,7 @@ import (
 	"mentorix-backend/internal/config"
 	"mentorix-backend/internal/health"
 	apphttp "mentorix-backend/internal/http"
+	"mentorix-backend/internal/leaderboard"
 	"mentorix-backend/internal/telegrambot"
 	"mentorix-backend/internal/trainerclient"
 	"mentorix-backend/internal/workoutcompletion"
@@ -122,6 +123,8 @@ func main() {
 				telegrambot.WithWorkoutCompletions(workoutSvc, workoutPending),
 				telegrambot.WithAvatarCheckStore(trainerclient.NewAvatarCheckStore(rdb)),
 				telegrambot.WithLinkCodes(mounted.LinkCodes),
+				telegrambot.WithLeaderboards(leaderboard.NewStore(pool)),
+				telegrambot.WithAppLinkBase(cfg.AppLinkBaseURL),
 			}
 			if cfg.ClientAnalyticsPageURL != "" {
 				botOpts = append(botOpts, telegrambot.WithClientAnalyticsLink(

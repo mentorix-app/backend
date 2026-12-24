@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -13,7 +14,12 @@ import (
 	"mentorix-backend/internal/db/pgconv"
 	"mentorix-backend/internal/db/sqlc"
 	"mentorix-backend/internal/leaderboard"
+	"mentorix-backend/internal/notification"
 )
+
+// leaderboardNewDelay lets the trainer fix the title or undo a mistaken switch-on before
+// the athletes hear about it.
+const leaderboardNewDelay = 5 * time.Minute
 
 // SetBlockLeaderboard creates, updates or switches on the leaderboard of one block. The
 // score type cannot change once there is a result.
@@ -27,16 +33,20 @@ func (s *Store) SetBlockLeaderboard(ctx context.Context, userID, programID, week
 			BlockKey:  block.BlockKey,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
-			if err := qtx.InsertProgramBlockLeaderboard(ctx, sqlc.InsertProgramBlockLeaderboardParams{
+			id, err := qtx.InsertProgramBlockLeaderboard(ctx, sqlc.InsertProgramBlockLeaderboardParams{
 				ProgramID: pgconv.ToPGUUID(programID),
 				BlockKey:  block.BlockKey,
 				Title:     in.Title,
 				ScoreType: string(in.ScoreType),
 				UserID:    pgconv.ToPGUUID(userID),
-			}); err != nil {
+			})
+			if err != nil {
 				return fmt.Errorf("insert leaderboard: %w", err)
 			}
-			return nil
+			// Only a new leaderboard is announced, not a change or a switch-on.
+			return notification.EnqueueLeaderboardNew(ctx, qtx,
+				notification.LeaderboardNew{LeaderboardID: pgconv.FromPGUUID(id)},
+				time.Now().Add(leaderboardNewDelay))
 		}
 		if err != nil {
 			return fmt.Errorf("lock leaderboard: %w", err)
