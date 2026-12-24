@@ -3960,7 +3960,7 @@ components:
           description: Apple ID token from the app
         name:
           type: string
-          description: Display name the app received from Apple; optional, cut to 100 characters, used when the account is created or fills an empty name of an existing account
+          description: Display name the app received from Apple; optional. The server cleans it, then cuts it to 100 characters. Used when the account is created or fills an empty name of an existing account
         nonce:
           type: string
           minLength: 1
@@ -4026,7 +4026,12 @@ components:
         name:
           type: string
           maxLength: 100
-          description: Display name; empty string clears the name
+          description: >
+            Display name, cleaned before it is saved: whitespace becomes single
+            spaces, the ends are trimmed, and invisible characters are removed.
+            The 100-character limit applies to the cleaned name, counted in
+            runes. An empty string, or a name with nothing visible left, clears
+            the name. See docs/features/auth.md, Display name.
 
     TokenResponse:
       type: object
