@@ -19,6 +19,7 @@ import (
 	"mentorix-backend/internal/auth"
 	"mentorix-backend/internal/db/pgconv"
 	"mentorix-backend/internal/db/sqlc"
+	"mentorix-backend/internal/displayname"
 	"mentorix-backend/internal/program"
 	"mentorix-backend/internal/subscription"
 )
@@ -550,7 +551,7 @@ func newInviteToken() (string, error) {
 }
 
 func normalizeDisplayName(name string) string {
-	name = strings.TrimSpace(name)
+	name = displayname.Clean(name)
 	if name == "" {
 		return "Client"
 	}

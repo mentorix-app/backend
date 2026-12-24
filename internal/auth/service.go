@@ -13,6 +13,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"mentorix-backend/internal/displayname"
 )
 
 type authStore interface {
@@ -118,10 +120,6 @@ func NewService(pool *pgxpool.Pool, jwtSecret string, accessTTL, refreshTTL time
 	return s
 }
 
-func normalizeDisplayName(name string) string {
-	return strings.TrimSpace(name)
-}
-
 // NormalizeEmail trims and lowercases an email address for storage and lookup.
 func NormalizeEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
@@ -129,9 +127,9 @@ func NormalizeEmail(email string) string {
 
 const maxDisplayNameLen = 100
 
-// ValidateDisplayName rejects names longer than maxDisplayNameLen runes after trimming.
+// ValidateDisplayName rejects names longer than maxDisplayNameLen runes after cleaning.
 func ValidateDisplayName(name string) error {
-	if utf8.RuneCountInString(normalizeDisplayName(name)) > maxDisplayNameLen {
+	if utf8.RuneCountInString(displayname.Clean(name)) > maxDisplayNameLen {
 		return fmt.Errorf("name must be at most %d characters", maxDisplayNameLen)
 	}
 	return nil
@@ -182,11 +180,12 @@ func (s *Service) signInWithProvider(ctx context.Context, provider string, verif
 			return out, fmt.Errorf("%w: nonce mismatch", ErrInvalidIDToken)
 		}
 	}
-	name := cleanProviderName(claims.Name)
+	name := displayname.Clean(claims.Name)
 	if name == "" {
-		name = cleanProviderName(fallbackName)
+		name = displayname.Clean(fallbackName)
 	}
-	name = truncateRunes(name, maxDisplayNameLen)
+	// The cut can leave a space or a joiner at the end, so the result is cleaned again.
+	name = displayname.Clean(truncateRunes(name, maxDisplayNameLen))
 	id := ClientIdentity{
 		Provider:    provider,
 		Subject:     claims.Subject,
@@ -270,11 +269,6 @@ func (s *Service) issueSession(ctx context.Context, userID uuid.UUID, email stri
 	}, nil
 }
 
-// cleanProviderName drops NUL characters, which Postgres rejects in text, then trims.
-func cleanProviderName(name string) string {
-	return normalizeDisplayName(strings.ReplaceAll(name, "\x00", ""))
-}
-
 func truncateRunes(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s
@@ -326,7 +320,7 @@ func (s *Service) UserProfile(ctx context.Context, userID uuid.UUID) (UserProfil
 }
 
 func (s *Service) UpdateProfileName(ctx context.Context, userID uuid.UUID, name string) (UserProfile, error) {
-	if err := s.store.UpdateUserDisplayName(ctx, userID, normalizeDisplayName(name)); err != nil {
+	if err := s.store.UpdateUserDisplayName(ctx, userID, displayname.Clean(name)); err != nil {
 		return UserProfile{}, err
 	}
 	return s.store.UserProfile(ctx, userID)

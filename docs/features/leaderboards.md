@@ -47,7 +47,7 @@ A locked ranking (no result of the caller's) holds the card with the participant
 
 An open ranking holds the same card and block, with `teaser_avatars: []`, and:
 
-- `entries`: every athlete with a result, in rank order, with `rank`, `result_id`, `user_id`, `display_name` (as entered, not shortened), `avatar_url`, `score` and `is_me`. Athletes without a result are counted, not listed.
+- `entries`: every athlete with a result, in rank order, with `rank`, `result_id`, `user_id`, `display_name` (the stored name, cleaned on save, see [auth.md](auth.md#display-name); not cut in the response), `avatar_url`, `score` and `is_me`. Athletes without a result are counted, not listed.
 - `my_result`: the caller's rank, score, note and times.
 
 ## Scoring and ranking
