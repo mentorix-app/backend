@@ -88,11 +88,11 @@ func TestMigration40_downDropsAndUpRestores(t *testing.T) {
 			AND table_name IN ('notification_outbox', 'user_notification_settings')`)
 	}
 
-	stepMigration(t, connStr, -4)
+	stepMigration(t, connStr, -5)
 	if n := tables(); n != 0 {
 		t.Fatalf("tables after down = %d, want 0", n)
 	}
-	stepMigration(t, connStr, 4)
+	stepMigration(t, connStr, 5)
 	if n := tables(); n != 2 {
 		t.Fatalf("tables after up = %d, want 2", n)
 	}

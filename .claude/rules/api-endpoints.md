@@ -90,7 +90,7 @@ Day id **only** where the operation is about the day's block list (create, reord
 | `/client/avatar` | own profile photo: `PUT` (raw JPEG or PNG body), `DELETE` |
 | `/client/push-devices/{installation_id}` | the caller's iPhone installation for push: `PUT` registers, `DELETE` removes; any signed-in user |
 | `/admin/users/{user_id}/avatar` | `DELETE`: admin removes a user's uploaded photo |
-| `/client/leaderboards`, `/client/leaderboard-results/{result_id}/reaction`, `/trainer/programs/{program_id}/leaderboards` | Arena: any signed-in user takes part; the trainer reads only as the program's creator; `reaction` is `PUT` (put a fire) and `DELETE` (take it back), no body |
+| `/client/leaderboards`, `/client/leaderboard-results/{result_id}/reaction`, `/client/leaderboard-results/{result_id}/reports`, `/trainer/programs/{program_id}/leaderboards`, `/trainer/leaderboard-results/{result_id}/hide`, `/trainer/leaderboard-reports/{report_id}/resolve`, `/admin/leaderboard-reports` | Arena: any signed-in user takes part; the trainer reads and moderates only as the program's creator; `reaction` is `PUT` (put a fire) and `DELETE` (take it back), no body; `reports` and `hide`, `unhide` and `resolve` are `POST`; the report queue is for admins |
 | `/health`, `/health/ready` | no `created_at` |
 
 `POST /telegram/webhook` (`cmd/api/main.go`) is called only by Telegram. It is deliberately outside `api/openapi.yaml` and the contract test.

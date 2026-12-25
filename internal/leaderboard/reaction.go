@@ -50,7 +50,8 @@ type reactionTarget struct {
 }
 
 // checkReaction finds the result and says whether the user may react to it: both take part
-// now in a leaderboard that is on, the result is not their own, and they have one there.
+// now in a leaderboard that is on, the result is not their own nor hidden, and they have one
+// there, hidden or not.
 func checkReaction(ctx context.Context, q *sqlc.Queries, userID, resultID uuid.UUID) (reactionTarget, error) {
 	row, err := q.GetLeaderboardResultOwner(ctx, pgconv.ToPGUUID(resultID))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -76,6 +77,9 @@ func checkReaction(ctx context.Context, q *sqlc.Queries, userID, resultID uuid.U
 	}
 	if t.ownerID == userID {
 		return reactionTarget{}, ErrOwnResult
+	}
+	if row.Hidden {
+		return reactionTarget{}, ErrNotFound
 	}
 	has, err := q.HasLeaderboardResult(ctx, sqlc.HasLeaderboardResultParams{
 		ProgramBlockLeaderboardID: row.ProgramBlockLeaderboardID,

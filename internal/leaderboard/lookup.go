@@ -68,10 +68,9 @@ func (s *Store) DayResults(ctx context.Context, clientUserID uuid.UUID, days []T
 			continue
 		}
 		key := TrainerDay{TrainerID: p.TrainerID, DayKey: p.DayKey}
-		rank := me.Rank
 		out[key] = append(out[key], DayResult{
 			LeaderboardID: p.LeaderboardID, Title: p.Title, ScoreType: p.ScoreType, Score: me.Result.Score,
-			Rank: &rank, ParticipantsCount: len(rows[p.LeaderboardID]), SubmittedAt: me.Result.SubmittedAt,
+			Rank: me.place(), ParticipantsCount: len(rows[p.LeaderboardID]), SubmittedAt: me.Result.SubmittedAt,
 		})
 	}
 	return out, nil

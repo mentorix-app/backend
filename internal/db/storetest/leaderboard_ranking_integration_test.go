@@ -511,7 +511,7 @@ func TestBlockLeaderboard_readsAndVisibility(t *testing.T) {
 			},
 			"trainers": func() error { _, err := app.ListClientTrainers(ctx, x); return err },
 		}
-		limits := map[string]int{"list": 2, "get": 3, "trainer list": 3, "ranking": 5, "completions": 3}
+		limits := map[string]int{"list": 2, "get": 3, "trainer list": 4, "ranking": 6, "completions": 3}
 		count := func() map[string]int {
 			out := map[string]int{}
 			for name, read := range reads {
@@ -672,12 +672,12 @@ func TestBlockLeaderboard_results(t *testing.T) {
 		load := func(kg float64) leaderboard.Score { return leaderboard.Score{LoadKg: &kg} }
 
 		got := a.mustPut(t, x, board, load(102.5))
-		if got.PreviousRank != nil || got.Locked || got.MyResult == nil || got.MyResult.Rank != 1 || *got.MyResult.Score.LoadKg != 102.5 {
+		if got.PreviousRank != nil || got.Locked || got.MyResult == nil || got.MyResult.Rank == nil || *got.MyResult.Rank != 1 || *got.MyResult.Score.LoadKg != 102.5 {
 			t.Fatalf("first result = %+v", got)
 		}
 		before := row(t, x, board)
 		got = a.mustPut(t, x, board, load(102.5))
-		if got.PreviousRank == nil || *got.PreviousRank != 1 || got.MyResult.Rank != 1 {
+		if got.PreviousRank == nil || *got.PreviousRank != 1 || got.MyResult.Rank == nil || *got.MyResult.Rank != 1 {
 			t.Errorf("repeat = %+v", got)
 		}
 		if after := row(t, x, board); after != before {
@@ -685,7 +685,7 @@ func TestBlockLeaderboard_results(t *testing.T) {
 		}
 		a.mustPut(t, y, board, load(100))
 		got = a.mustPut(t, y, board, load(110))
-		if got.PreviousRank == nil || *got.PreviousRank != 2 || got.MyResult.Rank != 1 || !got.MyResult.ModifiedAt.After(got.MyResult.SubmittedAt) {
+		if got.PreviousRank == nil || *got.PreviousRank != 2 || got.MyResult.Rank == nil || *got.MyResult.Rank != 1 || !got.MyResult.ModifiedAt.After(got.MyResult.SubmittedAt) {
 			t.Errorf("improved = %+v previous %v", got.MyResult, got.PreviousRank)
 		}
 		// Equal results share a place, the earlier first.
@@ -1030,7 +1030,7 @@ func TestBlockLeaderboard_results(t *testing.T) {
 			got, err = solo.put(x, id, version, reps(100))
 			return err
 		})
-		if err != nil || got.PreviousRank == nil || *got.PreviousRank != 2 || got.MyResult.Rank != 1 {
+		if err != nil || got.PreviousRank == nil || *got.PreviousRank != 2 || got.MyResult.Rank == nil || *got.MyResult.Rank != 1 {
 			raw, _ := json.Marshal(got)
 			t.Errorf("previous_rank: %v %s", err, raw)
 		}

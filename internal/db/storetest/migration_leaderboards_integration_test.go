@@ -75,7 +75,7 @@ func TestMigration42_blockLeaderboards(t *testing.T) {
 		WHERE table_schema = 'mentorix' AND table_name LIKE 'program\_block\_leaderboard%' AND table_type = 'BASE TABLE'`
 	const views = `SELECT count(*) FROM information_schema.views
 		WHERE table_schema = 'mentorix' AND table_name = 'program_block_leaderboard_participants'`
-	stepMigration(t, connStr, -2)
+	stepMigration(t, connStr, -3)
 	if n := countRows(t, pool, tables); n != 0 {
 		t.Fatalf("tables after down = %d, want 0", n)
 	}

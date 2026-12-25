@@ -28,11 +28,11 @@ func find(rows []standing, userID uuid.UUID) (standing, bool) {
 	return rows[i], true
 }
 
-// ranked returns the rows with a result, in the ranking order they came in.
+// ranked returns the rows with a visible result, in the ranking order they came in.
 func ranked(rows []standing) []standing {
 	out := make([]standing, 0, len(rows))
 	for _, s := range rows {
-		if s.Result != nil {
+		if s.visible() {
 			out = append(out, s)
 		}
 	}
@@ -42,7 +42,7 @@ func ranked(rows []standing) []standing {
 func lastResultAt(rows []standing) *time.Time {
 	var last *time.Time
 	for _, s := range rows {
-		if s.Result != nil && (last == nil || s.Result.ModifiedAt.After(*last)) {
+		if s.visible() && (last == nil || s.Result.ModifiedAt.After(*last)) {
 			at := s.Result.ModifiedAt
 			last = &at
 		}
@@ -66,6 +66,13 @@ func teasers(results []standing, avatarURL avatarFunc) []Avatar {
 func buildCard(p participation, rows []standing, viewer uuid.UUID, avatarURL avatarFunc) (Card, standing) {
 	me, _ := find(rows, viewer)
 	results := ranked(rows)
+	// A hidden result is neither submitted nor missing.
+	notSubmitted := 0
+	for _, s := range rows {
+		if s.Result == nil {
+			notSubmitted++
+		}
+	}
 	card := Card{
 		LeaderboardID:      p.LeaderboardID,
 		Title:              p.Title,
@@ -80,7 +87,7 @@ func buildCard(p participation, rows []standing, viewer uuid.UUID, avatarURL ava
 		DayNumber:          p.DayNumber,
 		ParticipantsCount:  len(rows),
 		SubmittedCount:     len(results),
-		NotSubmittedCount:  len(rows) - len(results),
+		NotSubmittedCount:  notSubmitted,
 		TeaserAvatars:      []Avatar{},
 	}
 	if me.Result == nil {
@@ -101,8 +108,11 @@ func buildListItem(p participation, rows []standing, viewer uuid.UUID, avatarURL
 	if me.Result == nil {
 		return item
 	}
-	rank, score := me.Rank, me.Result.Score
-	item.MyStatus, item.MyRank, item.MyScore = MyStatusSubmitted, &rank, &score
+	score := me.Result.Score
+	item.MyStatus, item.MyRank, item.MyScore = MyStatusSubmitted, me.place(), &score
+	if !me.visible() {
+		item.MyStatus = MyStatusHidden
+	}
 	item.MyReactionsCount = me.Result.ReactionsCount
 	results := ranked(rows)
 	for _, s := range results[:min(len(results), topSize)] {
@@ -130,7 +140,7 @@ func buildRanking(p participation, rows []standing, viewer uuid.UUID, avatarURL 
 	}
 	r := me.Result
 	out.MyResult = &MyResult{
-		ResultID: r.ID, Rank: me.Rank, Score: r.Score, Note: r.Note,
+		ResultID: r.ID, Rank: me.place(), Score: r.Score, Note: r.Note, Hidden: r.Hidden,
 		SubmittedAt: r.SubmittedAt, ModifiedAt: r.ModifiedAt,
 	}
 	for _, s := range ranked(rows) {
@@ -174,23 +184,24 @@ func planWrite(p participation, stored *storedResult, req ResultRequest) (bool, 
 }
 
 // overtaken returns the athletes a result write of writer moved to a worse place, in the
-// order of after. Only those the writer now ranks above count: a place lost to a change of
-// participants between the two reads is not the writer's doing.
+// order of after. A hidden result overtakes nobody and is not overtaken. Only those the
+// writer now ranks above count: a place lost to a change of participants between the two
+// reads is not the writer's doing.
 func overtaken(before, after []standing, writer uuid.UUID) []uuid.UUID {
 	me, ok := find(after, writer)
-	if !ok || me.Result == nil {
+	if !ok || !me.visible() {
 		return nil
 	}
 	was := make(map[uuid.UUID]int, len(before))
 	for _, s := range before {
-		if s.Result != nil {
+		if s.visible() {
 			was[s.UserID] = s.Rank
 		}
 	}
 	var out []uuid.UUID
 	for _, s := range after {
 		rank, ranked := was[s.UserID]
-		if ranked && s.Result != nil && s.Rank > rank && s.Rank > me.Rank {
+		if ranked && s.visible() && s.Rank > rank && s.Rank > me.Rank {
 			out = append(out, s.UserID)
 		}
 	}

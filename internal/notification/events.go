@@ -26,6 +26,7 @@ const (
 	eventLeaderboardNew       = "leaderboard_new"
 	eventLeaderboardOvertaken = "leaderboard_overtaken"
 	eventLeaderboardReactions = "leaderboard_reactions"
+	eventLeaderboardReported  = "leaderboard_reported"
 )
 
 // The payloads hold ids only: the text is rendered from current data when it is sent.
@@ -78,6 +79,14 @@ type LeaderboardReactions struct {
 	ResultID      uuid.UUID `json:"result_id"`
 	Since         time.Time `json:"since"`
 	Until         time.Time `json:"until"`
+}
+
+// LeaderboardReported is the first open report on a result, told to the trainer.
+type LeaderboardReported struct {
+	LeaderboardID uuid.UUID `json:"leaderboard_id"`
+	AthleteUserID uuid.UUID `json:"athlete_user_id"`
+	ResultID      uuid.UUID `json:"result_id"`
+	ReportID      uuid.UUID `json:"report_id"`
 }
 
 // The Enqueue functions take the queries of the caller's transaction, so the event is
@@ -142,6 +151,26 @@ func EnqueueLeaderboardOvertaken(ctx context.Context, q *sqlc.Queries, userIDs [
 // EnqueueLeaderboardReactions records reactions on a result of the athlete, due at ev.Until.
 func EnqueueLeaderboardReactions(ctx context.Context, q *sqlc.Queries, ownerUserID uuid.UUID, ev LeaderboardReactions) error {
 	return enqueue(ctx, q, ownerUserID, eventLeaderboardReactions, reactionsKey(ev.ResultID, ev.Until), ev, ev.Until)
+}
+
+// EnqueueLeaderboardReported records, due at once, a report for the trainer of the
+// program. A trainer has one such row per leaderboard and reported athlete in 24 hours: a
+// waiting or skipped one takes this event, a recently sent or failed one means no more for
+// now. Call it under the lock of the reported result, the athlete's only one there.
+func EnqueueLeaderboardReported(ctx context.Context, q *sqlc.Queries, trainerUserID uuid.UUID, ev LeaderboardReported) error {
+	body, err := encode(eventLeaderboardReported, ev)
+	if err != nil {
+		return err
+	}
+	if err := q.InsertLeaderboardReportedNotification(ctx, sqlc.InsertLeaderboardReportedNotificationParams{
+		UserID:        pgconv.ToPGUUID(trainerUserID),
+		LeaderboardID: pgconv.ToPGUUID(ev.LeaderboardID),
+		AthleteUserID: pgconv.ToPGUUID(ev.AthleteUserID),
+		Payload:       body,
+	}); err != nil {
+		return fmt.Errorf("insert %s notification: %w", eventLeaderboardReported, err)
+	}
+	return nil
 }
 
 // reactionsKey is one message about one result. The times of a result only grow, so no

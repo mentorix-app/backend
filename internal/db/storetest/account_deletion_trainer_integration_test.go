@@ -163,24 +163,26 @@ func TestAccountDeletion_clientTrainerWithoutTrainerDataIsDeletedWithItsClientDa
 		}
 	}
 	assertTableDeltas(t, counts, tableCounts(t, pool), map[string]int{
-		"users":                              -1,
-		"trainers":                           -1,
-		"user_roles":                         -2,
-		"auth_identities":                    -1,
-		"auth_refresh_sessions":              -1,
-		"user_link_codes":                    -1,
-		"trainer_clients":                    -1,
-		"program_assignments":                -1,
-		"client_workout_completions":         -2,
-		"client_workout_completion_comments": -1,
-		"program_block_clients":              -1,
-		"program_block_leaderboard_results":  -1,
-		"client_day_stickers":                -1,
-		"user_avatars":                       -1,
-		"notification_outbox":                -2,
-		"user_notification_settings":         -1,
-		"user_push_devices":                  -1,
-		"trainer_invites":                    -1,
+		"users":                                    -1,
+		"trainers":                                 -1,
+		"user_roles":                               -2,
+		"auth_identities":                          -1,
+		"auth_refresh_sessions":                    -1,
+		"user_link_codes":                          -1,
+		"trainer_clients":                          -1,
+		"program_assignments":                      -1,
+		"client_workout_completions":               -2,
+		"client_workout_completion_comments":       -1,
+		"program_block_clients":                    -1,
+		"program_block_leaderboard_results":        -1,
+		"program_block_leaderboard_hidden_clients": -1,
+		"program_block_leaderboard_result_reports": -1,
+		"client_day_stickers":                      -1,
+		"user_avatars":                             -1,
+		"notification_outbox":                      -2,
+		"user_notification_settings":               -1,
+		"user_push_devices":                        -1,
+		"trainer_invites":                          -1,
 	})
 	if got := rowsFingerprint(t, pool, "client_workout_completions", "client_user_id", neighbour); got != neighbourBefore {
 		t.Error("the neighbour's workout completions changed")
@@ -238,6 +240,18 @@ SELECT l.id, $2, v.id, 10, -10
 FROM mentorix.program_block_leaderboards l
 JOIN mentorix.program_versions v ON v.program_id = l.program_id
 WHERE l.program_id = $1`, published.ID, client)
+	execSQL(t, pool, "hidden result", `
+INSERT INTO mentorix.program_block_leaderboard_hidden_clients
+  (program_block_leaderboard_id, client_user_id, hidden_at, hidden_by, reason)
+SELECT id, $2, now(), $3, 'wrong weight' FROM mentorix.program_block_leaderboards WHERE program_id = $1`,
+		published.ID, client, trainer)
+	execSQL(t, pool, "result report", `
+INSERT INTO mentorix.program_block_leaderboard_result_reports
+  (program_block_leaderboard_result_id, reporter_user_id, reason, resolved_at, resolved_by)
+SELECT r.id, $2, 'other', now(), $3
+FROM mentorix.program_block_leaderboard_results r
+JOIN mentorix.program_block_leaderboards l ON l.id = r.program_block_leaderboard_id
+WHERE l.program_id = $1`, published.ID, client, trainer)
 	// Edits made while the program was live leave the trainer in these columns.
 	execSQL(t, pool, "week editor", `UPDATE mentorix.program_weeks SET modified_by = $1 WHERE program_id = $2`, trainer, published.ID)
 	execSQL(t, pool, "day editor", `UPDATE mentorix.program_week_days SET modified_by = $1 WHERE program_id = $2`, trainer, published.ID)
@@ -290,6 +304,8 @@ func TestAccountDeletion_trainerWithOnlyDeletedProgramsAndExercisesIsDeleted(t *
 		{"block visibility rules", `SELECT count(*) FROM mentorix.program_block_clients WHERE program_id = $1`},
 		{"leaderboards", `SELECT count(*) FROM mentorix.program_block_leaderboards WHERE program_id = $1`},
 		{"leaderboard results", `SELECT count(*) FROM mentorix.program_block_leaderboard_results r JOIN mentorix.program_block_leaderboards l ON l.id = r.program_block_leaderboard_id WHERE l.program_id = $1`},
+		{"hidden results", `SELECT count(*) FROM mentorix.program_block_leaderboard_hidden_clients h JOIN mentorix.program_block_leaderboards l ON l.id = h.program_block_leaderboard_id WHERE l.program_id = $1`},
+		{"result reports", `SELECT count(*) FROM mentorix.program_block_leaderboard_result_reports x JOIN mentorix.program_block_leaderboard_results r ON r.id = x.program_block_leaderboard_result_id JOIN mentorix.program_block_leaderboards l ON l.id = r.program_block_leaderboard_id WHERE l.program_id = $1`},
 	}
 	const exerciseRows = `SELECT count(*) FROM mentorix.exercises WHERE id = $1`
 	for _, rows := range programRows {

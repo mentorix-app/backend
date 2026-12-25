@@ -68,6 +68,15 @@ type fakeStore struct {
 	fires        newFires
 	firesErr     error
 	fireQueries  []fireWindow
+
+	reported      sqlc.GetLeaderboardReportedNoticeRow
+	reportedErr   error
+	reportedQuery sqlc.GetLeaderboardReportedNoticeParams
+}
+
+func (f *fakeStore) GetLeaderboardReportedNotice(_ context.Context, arg sqlc.GetLeaderboardReportedNoticeParams) (sqlc.GetLeaderboardReportedNoticeRow, error) {
+	f.reportedQuery = arg
+	return f.reported, f.reportedErr
 }
 
 func (f *fakeStore) GetLeaderboardNotice(context.Context, sqlc.GetLeaderboardNoticeParams) (sqlc.GetLeaderboardNoticeRow, error) {

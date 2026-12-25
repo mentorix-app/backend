@@ -80,30 +80,40 @@ func (t ScoreType) Valid() bool {
 	return ok
 }
 
-// NormalizeTitle returns the trimmed title. It needs 1 to MaxTitleLen characters, at
-// least one of them visible, and no control or format characters; the zero-width
-// space and joiners stay allowed, because emoji sequences need them.
+// NormalizeTitle returns the trimmed title, 1 to MaxTitleLen characters on one line.
 func NormalizeTitle(raw string) (string, error) {
-	title := strings.TrimSpace(raw)
-	if !utf8.ValidString(title) {
-		return "", fmt.Errorf("%w: title is not valid UTF-8", ErrInvalidInput)
+	return normalizeLine(raw, "title", MaxTitleLen)
+}
+
+// isFormatCharacter reports a format character, such as a direction control. The
+// zero-width space and joiners stay allowed, because emoji sequences need them.
+func isFormatCharacter(r rune) bool {
+	return unicode.Is(unicode.Cf, r) && r != '\u200b' && r != '\u200c' && r != '\u200d'
+}
+
+// normalizeLine returns the trimmed line of text. It needs 1 to maxLen characters, at
+// least one of them visible, and no control, format or line separator characters.
+func normalizeLine(raw, field string, maxLen int) (string, error) {
+	line := strings.TrimSpace(raw)
+	if !utf8.ValidString(line) {
+		return "", fmt.Errorf("%w: %s is not valid UTF-8", ErrInvalidInput, field)
 	}
 	visible := false
-	for _, r := range title {
-		if unicode.IsControl(r) || (unicode.Is(unicode.Cf, r) && r != '\u200b' && r != '\u200c' && r != '\u200d') {
-			return "", fmt.Errorf("%w: title contains control characters", ErrInvalidInput)
+	for _, r := range line {
+		if unicode.IsControl(r) || isFormatCharacter(r) || unicode.In(r, unicode.Zl, unicode.Zp) {
+			return "", fmt.Errorf("%w: %s contains control characters", ErrInvalidInput, field)
 		}
 		if unicode.IsGraphic(r) && !unicode.IsSpace(r) {
 			visible = true
 		}
 	}
 	if !visible {
-		return "", fmt.Errorf("%w: title is required", ErrInvalidInput)
+		return "", fmt.Errorf("%w: %s is required", ErrInvalidInput, field)
 	}
-	if utf8.RuneCountInString(title) > MaxTitleLen {
-		return "", fmt.Errorf("%w: title exceeds %d characters", ErrInvalidInput, MaxTitleLen)
+	if utf8.RuneCountInString(line) > maxLen {
+		return "", fmt.Errorf("%w: %s exceeds %d characters", ErrInvalidInput, field, maxLen)
 	}
-	return title, nil
+	return line, nil
 }
 
 // values returns the fields that are set.

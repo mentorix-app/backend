@@ -20,7 +20,7 @@ func TestGrantPlan_freePlan(t *testing.T) {
 	userID := uuid.New()
 	plans := &fakePlanService{grants: map[uuid.UUID]subscription.Plan{userID: subscription.PlanElite}}
 	svc := &Service{plans: plans}
-	h := NewHandlers(svc, nil, testJWTSecret)
+	h := NewHandlers(svc, nil, nil, testJWTSecret)
 
 	e := echo.New()
 	req := httptest.NewRequest(http.MethodPut, "/admin/trainers/"+userID.String()+"/plan", strings.NewReader(`{"plan":"free"}`))
@@ -44,7 +44,7 @@ func TestGrantPlan_freePlan(t *testing.T) {
 
 func TestGrantPlan_invalidJSON(t *testing.T) {
 	e := echo.New()
-	h := NewHandlers(&Service{plans: &fakePlanService{grants: map[uuid.UUID]subscription.Plan{}}}, nil, testJWTSecret)
+	h := NewHandlers(&Service{plans: &fakePlanService{grants: map[uuid.UUID]subscription.Plan{}}}, nil, nil, testJWTSecret)
 	targetID := uuid.New()
 	req := httptest.NewRequest(http.MethodPut, "/admin/trainers/"+targetID.String()+"/plan", strings.NewReader("not-json"))
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
@@ -62,7 +62,7 @@ func TestGrantPlan_invalidJSON(t *testing.T) {
 
 func TestGrantPlan_invalidUserID(t *testing.T) {
 	e := echo.New()
-	h := NewHandlers(nil, nil, testJWTSecret)
+	h := NewHandlers(nil, nil, nil, testJWTSecret)
 	e.PUT("/admin/trainers/:user_id/plan", h.GrantPlan)
 
 	req := httptest.NewRequest(http.MethodPut, "/admin/trainers/not-a-uuid/plan", strings.NewReader(`{"plan":"elite"}`))
@@ -78,7 +78,7 @@ func TestGrantPlan_invalidUserID(t *testing.T) {
 func TestGrantPlan_internalError(t *testing.T) {
 	plans := &fakePlanService{err: errors.New("db down")}
 	svc := &Service{plans: plans}
-	h := NewHandlers(svc, nil, testJWTSecret)
+	h := NewHandlers(svc, nil, nil, testJWTSecret)
 
 	e := echo.New()
 	targetID := uuid.New()
@@ -99,7 +99,7 @@ func TestGrantPlan_internalError(t *testing.T) {
 func TestGrantPlan_invalidPlan(t *testing.T) {
 	plans := &fakePlanService{err: subscription.ErrInvalidPlan}
 	svc := &Service{plans: plans}
-	h := NewHandlers(svc, nil, testJWTSecret)
+	h := NewHandlers(svc, nil, nil, testJWTSecret)
 
 	e := echo.New()
 	targetID := uuid.New()
@@ -120,7 +120,7 @@ func TestGrantPlan_invalidPlan(t *testing.T) {
 func TestGrantPlan_trainerNotFound(t *testing.T) {
 	plans := &fakePlanService{err: subscription.ErrTrainerNotFound}
 	svc := &Service{plans: plans}
-	h := NewHandlers(svc, nil, testJWTSecret)
+	h := NewHandlers(svc, nil, nil, testJWTSecret)
 
 	e := echo.New()
 	targetID := uuid.New()
@@ -142,7 +142,7 @@ func TestGrantPlan_success(t *testing.T) {
 	userID := uuid.MustParse("11111111-1111-1111-1111-111111111111")
 	plans := &fakePlanService{grants: map[uuid.UUID]subscription.Plan{}}
 	svc := &Service{plans: plans}
-	h := NewHandlers(svc, nil, testJWTSecret)
+	h := NewHandlers(svc, nil, nil, testJWTSecret)
 
 	e := echo.New()
 	req := httptest.NewRequest(http.MethodPut, "/admin/trainers/"+userID.String()+"/plan", strings.NewReader(`{"plan":"advance"}`))
@@ -172,7 +172,7 @@ func TestGrantPlan_success(t *testing.T) {
 
 func TestRevokePlan_invalidUserID(t *testing.T) {
 	e := echo.New()
-	h := NewHandlers(nil, nil, testJWTSecret)
+	h := NewHandlers(nil, nil, nil, testJWTSecret)
 	req := httptest.NewRequest(http.MethodDelete, "/admin/trainers/not-a-uuid/plan", nil)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
@@ -189,7 +189,7 @@ func TestRevokePlan_invalidUserID(t *testing.T) {
 func TestRevokePlan_trainerNotFound(t *testing.T) {
 	plans := &fakePlanService{err: subscription.ErrTrainerNotFound}
 	svc := &Service{plans: plans}
-	h := NewHandlers(svc, nil, testJWTSecret)
+	h := NewHandlers(svc, nil, nil, testJWTSecret)
 
 	e := echo.New()
 	targetID := uuid.New()
@@ -210,7 +210,7 @@ func TestRevokePlan_success(t *testing.T) {
 	userID := uuid.MustParse("22222222-2222-2222-2222-222222222222")
 	plans := &fakePlanService{grants: map[uuid.UUID]subscription.Plan{userID: subscription.PlanElite}}
 	svc := &Service{plans: plans}
-	h := NewHandlers(svc, nil, testJWTSecret)
+	h := NewHandlers(svc, nil, nil, testJWTSecret)
 
 	e := echo.New()
 	req := httptest.NewRequest(http.MethodDelete, "/admin/trainers/"+userID.String()+"/plan", nil)

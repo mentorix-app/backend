@@ -102,6 +102,14 @@ func numeric(v float64) (pgtype.Numeric, error) {
 	return n, nil
 }
 
+// hidden reads the columns of a hide joined to a result, nil when there is none.
+func hidden(at pgtype.Timestamptz, reason *string) *Hidden {
+	if !at.Valid || reason == nil {
+		return nil
+	}
+	return &Hidden{HiddenAt: at.Time.UTC(), Reason: *reason}
+}
+
 // standings returns, per leaderboard, every participant with their result, in ranking
 // order. One query whatever the number of leaderboards. viewer is who ReactedByMe is about,
 // uuid.Nil for nobody.
@@ -144,6 +152,9 @@ func standings(ctx context.Context, q *sqlc.Queries, viewer uuid.UUID, leaderboa
 
 				ReactionsCount: int(r.ReactionsCount),
 				ReactedByMe:    r.ReactedByMe,
+				Hidden:         hidden(r.HiddenAt, r.HiddenReason),
+
+				EditedAfterHidden: r.EditedAfterHidden != nil && *r.EditedAfterHidden,
 			}
 			if r.Note != nil {
 				s.Result.Note = *r.Note

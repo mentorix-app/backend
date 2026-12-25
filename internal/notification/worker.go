@@ -67,6 +67,7 @@ type workerStore interface {
 	GetLeaderboardNotice(ctx context.Context, arg sqlc.GetLeaderboardNoticeParams) (sqlc.GetLeaderboardNoticeRow, error)
 	ListLeaderboardNoticeStandings(ctx context.Context, arg sqlc.ListLeaderboardNoticeStandingsParams) ([]sqlc.ListLeaderboardNoticeStandingsRow, error)
 	NewFires(ctx context.Context, window fireWindow) (newFires, error)
+	GetLeaderboardReportedNotice(ctx context.Context, arg sqlc.GetLeaderboardReportedNoticeParams) (sqlc.GetLeaderboardReportedNoticeRow, error)
 }
 
 // PushSender sends one iOS notification; *apns.Client is one.
