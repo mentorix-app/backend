@@ -172,7 +172,7 @@ func TestLeaderboardNotifications_overtaken(t *testing.T) {
 		}
 
 		got := a.mustPut(t, writer, board, reps(30))
-		if got.PreviousRank == nil || *got.PreviousRank != 2 || got.MyResult.Rank != 2 {
+		if got.PreviousRank == nil || *got.PreviousRank != 2 || got.MyResult.Rank == nil || *got.MyResult.Rank != 2 {
 			t.Errorf("answer = %v then %d", got.PreviousRank, got.MyResult.Rank)
 		}
 		rows := overtakenRows(t, a, board)

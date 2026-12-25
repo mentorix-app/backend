@@ -204,7 +204,9 @@ ORDER BY p.trainer_id, p.program_id, p.week_number, p.day_number, p.block_sort_o
 
 -- name: ListLeaderboardStandings :many
 -- Every participant of the leaderboards, with the result when there is one. Ranked rows
--- come first in ranking order: equal results share a place, the earlier first.
+-- come first in ranking order: equal results share a place, the earlier first. A hidden
+-- result takes no place from the others and comes after them; its own place means nothing.
+-- ListLeaderboardNoticeStandings ranks the same way.
 SELECT
   p.program_block_leaderboard_id AS leaderboard_id,
   p.client_user_id,
@@ -230,8 +232,11 @@ SELECT
     WHERE x.program_block_leaderboard_result_id = r.id AND x.user_id = sqlc.arg('viewer_user_id')::uuid
       AND x.removed_at IS NULL
   ) AS reacted_by_me,
+  h.hidden_at,
+  h.reason AS hidden_reason,
+  h.edited_after_hidden,
   (RANK() OVER (
-    PARTITION BY p.program_block_leaderboard_id, (r.id IS NULL)
+    PARTITION BY p.program_block_leaderboard_id, (r.id IS NULL), (h.id IS NULL)
     ORDER BY r.rank_value
   ))::int AS place
 FROM mentorix.program_block_leaderboard_participants p
@@ -241,8 +246,11 @@ LEFT JOIN mentorix.program_block_leaderboard_results r
   ON r.program_block_leaderboard_id = p.program_block_leaderboard_id
   AND r.client_user_id = p.client_user_id
 LEFT JOIN mentorix.program_versions rv ON rv.id = r.program_version_id
+LEFT JOIN mentorix.program_block_leaderboard_hidden_clients h
+  ON h.program_block_leaderboard_id = p.program_block_leaderboard_id
+  AND h.client_user_id = p.client_user_id
 WHERE p.program_block_leaderboard_id = ANY(sqlc.arg('leaderboard_ids')::uuid[])
-ORDER BY p.program_block_leaderboard_id, (r.id IS NULL), r.rank_value, r.created_at, r.id, u.display_name, u.id;
+ORDER BY p.program_block_leaderboard_id, (r.id IS NULL), (r.id IS NOT NULL AND h.id IS NOT NULL), r.rank_value, r.created_at, r.id, u.display_name, u.id;
 
 -- name: ListLeaderboardBlockExercises :many
 SELECT
@@ -314,9 +322,11 @@ WHERE program_block_leaderboard_id = $1 AND client_user_id = $2;
 -- result row. It takes no leaderboard lock.
 
 -- name: GetLeaderboardResultOwner :one
-SELECT program_block_leaderboard_id, client_user_id
-FROM mentorix.program_block_leaderboard_results
-WHERE id = $1;
+SELECT r.program_block_leaderboard_id, r.client_user_id, (h.id IS NOT NULL)::boolean AS hidden
+FROM mentorix.program_block_leaderboard_results r
+LEFT JOIN mentorix.program_block_leaderboard_hidden_clients h
+  ON h.program_block_leaderboard_id = r.program_block_leaderboard_id AND h.client_user_id = r.client_user_id
+WHERE r.id = $1;
 
 -- name: ListLeaderboardParticipantsAmong :many
 -- Which of the users take part in the leaderboard, while it is on.
@@ -452,11 +462,16 @@ SELECT
   r.modified_at,
   rv.version_number,
   (SELECT count(*) FROM mentorix.program_block_leaderboard_result_reactions x
-   WHERE x.program_block_leaderboard_result_id = r.id AND x.removed_at IS NULL)::int AS reactions_count
+   WHERE x.program_block_leaderboard_result_id = r.id AND x.removed_at IS NULL)::int AS reactions_count,
+  h.hidden_at,
+  h.reason AS hidden_reason,
+  h.edited_after_hidden
 FROM mentorix.program_block_leaderboard_results r
 JOIN mentorix.users u ON u.id = r.client_user_id
 LEFT JOIN mentorix.user_avatars ua ON ua.user_id = u.id
 LEFT JOIN mentorix.program_versions rv ON rv.id = r.program_version_id
+LEFT JOIN mentorix.program_block_leaderboard_hidden_clients h
+  ON h.program_block_leaderboard_id = r.program_block_leaderboard_id AND h.client_user_id = r.client_user_id
 WHERE r.program_block_leaderboard_id = sqlc.arg('leaderboard_id')
   AND NOT (r.client_user_id = ANY(sqlc.arg('participant_ids')::uuid[]))
 ORDER BY r.rank_value, r.created_at, r.id;
@@ -487,3 +502,161 @@ WHERE l.id = $1
         AND r.client_user_id = pa.client_user_id
     )
   );
+
+-- Hiding. The transaction locks the trainer's and the athlete's user rows (key share, in id
+-- order), then the leaderboard, then the result. The athlete's row comes before the result:
+-- the hide's foreign key needs it, and an account deletion holds it while it takes the
+-- result.
+
+-- name: GetTrainerLeaderboardResult :one
+-- A result in a program of the trainer's own that is not deleted, also on a leaderboard
+-- that is off and of an athlete who no longer takes part.
+SELECT r.program_block_leaderboard_id, r.client_user_id
+FROM mentorix.program_block_leaderboard_results r
+JOIN mentorix.program_block_leaderboards l ON l.id = r.program_block_leaderboard_id
+JOIN mentorix.programs p ON p.id = l.program_id
+WHERE r.id = sqlc.arg('result_id') AND p.created_by = sqlc.arg('trainer_user_id') AND p.deleted_at IS NULL;
+
+-- name: LockLeaderboardResultForModeration :one
+SELECT id
+FROM mentorix.program_block_leaderboard_results
+WHERE id = $1
+FOR NO KEY UPDATE;
+
+-- name: HideLeaderboardClient :exec
+-- Hiding again replaces the reason and the time. The database clock dates it, after the locks.
+INSERT INTO mentorix.program_block_leaderboard_hidden_clients (
+  program_block_leaderboard_id, client_user_id, hidden_at, hidden_by, reason
+) VALUES (
+  sqlc.arg('leaderboard_id'), sqlc.arg('client_user_id'), clock_timestamp(), sqlc.arg('hidden_by'),
+  sqlc.arg('reason')
+)
+ON CONFLICT (program_block_leaderboard_id, client_user_id) DO UPDATE SET
+  hidden_at = EXCLUDED.hidden_at,
+  hidden_by = EXCLUDED.hidden_by,
+  reason = EXCLUDED.reason,
+  edited_after_hidden = false;
+
+-- name: UnhideLeaderboardClient :execrows
+DELETE FROM mentorix.program_block_leaderboard_hidden_clients
+WHERE program_block_leaderboard_id = sqlc.arg('leaderboard_id') AND client_user_id = sqlc.arg('client_user_id');
+
+-- name: HideLeaderboardClientIfVisible :exec
+-- The admin's hide without a reason: a hide that is already there stays as it is.
+INSERT INTO mentorix.program_block_leaderboard_hidden_clients (
+  program_block_leaderboard_id, client_user_id, hidden_at, hidden_by, reason
+) VALUES (
+  sqlc.arg('leaderboard_id'), sqlc.arg('client_user_id'), clock_timestamp(), sqlc.arg('hidden_by'), ''
+)
+ON CONFLICT (program_block_leaderboard_id, client_user_id) DO NOTHING;
+
+-- name: MarkHiddenResultEdited :exec
+-- Nothing to mark when the athlete is not hidden. Run under the leaderboard lock.
+UPDATE mentorix.program_block_leaderboard_hidden_clients
+SET edited_after_hidden = true
+WHERE program_block_leaderboard_id = sqlc.arg('leaderboard_id') AND client_user_id = sqlc.arg('client_user_id');
+
+-- Reports. A report's transaction locks the reporter's and the trainer's user rows (key
+-- share, in id order), then the result. Resolving one locks the actor's and the reported
+-- athlete's rows, then the leaderboard when it hides, then the result, then the report.
+
+-- name: GetLeaderboardResultTrainer :one
+SELECT p.created_by
+FROM mentorix.program_block_leaderboard_results r
+JOIN mentorix.program_block_leaderboards l ON l.id = r.program_block_leaderboard_id
+JOIN mentorix.programs p ON p.id = l.program_id
+WHERE r.id = $1;
+
+-- name: GetOpenLeaderboardReport :one
+SELECT id, reason, comment, created_at
+FROM mentorix.program_block_leaderboard_result_reports
+WHERE program_block_leaderboard_result_id = sqlc.arg('result_id')
+  AND reporter_user_id = sqlc.arg('reporter_user_id')
+  AND resolved_at IS NULL;
+
+-- name: HasOpenLeaderboardResultReport :one
+SELECT EXISTS (
+  SELECT 1 FROM mentorix.program_block_leaderboard_result_reports
+  WHERE program_block_leaderboard_result_id = $1 AND resolved_at IS NULL
+);
+
+-- name: InsertLeaderboardReport :one
+-- Dated by the database clock after the lock: the queues are ordered by it.
+INSERT INTO mentorix.program_block_leaderboard_result_reports (
+  program_block_leaderboard_result_id, reporter_user_id, reason, comment, created_at
+) VALUES (
+  sqlc.arg('result_id'), sqlc.arg('reporter_user_id'), sqlc.arg('reason'), sqlc.arg('comment'), clock_timestamp()
+)
+RETURNING id, reason, comment, created_at;
+
+-- name: CloseLeaderboardResultReports :exec
+UPDATE mentorix.program_block_leaderboard_result_reports
+SET resolved_at = clock_timestamp(), resolved_by = sqlc.arg('resolved_by')
+WHERE program_block_leaderboard_result_id = sqlc.arg('result_id') AND resolved_at IS NULL;
+
+-- name: CloseLeaderboardReport :exec
+-- A closed report keeps its time and who closed it.
+UPDATE mentorix.program_block_leaderboard_result_reports
+SET resolved_at = clock_timestamp(), resolved_by = sqlc.arg('resolved_by')
+WHERE id = sqlc.arg('id') AND resolved_at IS NULL;
+
+-- name: GetLeaderboardReportTarget :one
+-- A report in a program that is not deleted; with trainer_user_id, only in that trainer's.
+SELECT r.id AS result_id, r.program_block_leaderboard_id, r.client_user_id
+FROM mentorix.program_block_leaderboard_result_reports x
+JOIN mentorix.program_block_leaderboard_results r ON r.id = x.program_block_leaderboard_result_id
+JOIN mentorix.program_block_leaderboards l ON l.id = r.program_block_leaderboard_id
+JOIN mentorix.programs p ON p.id = l.program_id
+WHERE x.id = sqlc.arg('report_id') AND p.deleted_at IS NULL
+  AND (sqlc.narg('trainer_user_id')::uuid IS NULL OR p.created_by = sqlc.narg('trainer_user_id')::uuid);
+
+-- name: LockLeaderboardReport :one
+-- resolved_at as committed by whoever held the row before.
+SELECT resolved_at
+FROM mentorix.program_block_leaderboard_result_reports
+WHERE id = $1
+FOR NO KEY UPDATE;
+
+-- name: ListOpenLeaderboardReportsByBoard :many
+-- The open reports on the results of the leaderboards, oldest first.
+SELECT r.program_block_leaderboard_id AS leaderboard_id, x.program_block_leaderboard_result_id AS result_id,
+  x.id, x.reason, x.comment, x.created_at, x.reporter_user_id, u.display_name AS reporter_display_name
+FROM mentorix.program_block_leaderboard_result_reports x
+JOIN mentorix.program_block_leaderboard_results r ON r.id = x.program_block_leaderboard_result_id
+JOIN mentorix.users u ON u.id = x.reporter_user_id
+WHERE r.program_block_leaderboard_id = ANY(sqlc.arg('leaderboard_ids')::uuid[])
+  AND x.resolved_at IS NULL
+ORDER BY x.created_at, x.id;
+
+-- name: CountOpenLeaderboardReports :one
+-- The admin queue: the same rows as ListOpenLeaderboardReports.
+SELECT count(*)
+FROM mentorix.program_block_leaderboard_result_reports x
+JOIN mentorix.program_block_leaderboard_results r ON r.id = x.program_block_leaderboard_result_id
+JOIN mentorix.program_block_leaderboards l ON l.id = r.program_block_leaderboard_id
+JOIN mentorix.programs p ON p.id = l.program_id
+WHERE x.resolved_at IS NULL AND p.deleted_at IS NULL;
+
+-- name: ListOpenLeaderboardReports :many
+SELECT
+  x.id, x.reason, x.comment, x.created_at,
+  x.reporter_user_id, reporter.display_name AS reporter_display_name,
+  r.id AS result_id, r.time_sec, r.is_capped, r.rounds, r.reps, r.load_kg, r.distance_m, r.calories, r.note,
+  h.hidden_at, h.reason AS hidden_reason,
+  r.client_user_id, athlete.display_name, athlete.avatar_file_path, COALESCE(ua.etag, '')::text AS avatar_etag,
+  l.id AS leaderboard_id, l.title, l.score_type,
+  p.id AS program_id, p.name AS program_name, p.name_ru AS program_name_ru,
+  p.created_by AS trainer_user_id, trainer.display_name AS trainer_display_name
+FROM mentorix.program_block_leaderboard_result_reports x
+JOIN mentorix.users reporter ON reporter.id = x.reporter_user_id
+JOIN mentorix.program_block_leaderboard_results r ON r.id = x.program_block_leaderboard_result_id
+JOIN mentorix.users athlete ON athlete.id = r.client_user_id
+LEFT JOIN mentorix.user_avatars ua ON ua.user_id = athlete.id
+LEFT JOIN mentorix.program_block_leaderboard_hidden_clients h
+  ON h.program_block_leaderboard_id = r.program_block_leaderboard_id AND h.client_user_id = r.client_user_id
+JOIN mentorix.program_block_leaderboards l ON l.id = r.program_block_leaderboard_id
+JOIN mentorix.programs p ON p.id = l.program_id
+JOIN mentorix.users trainer ON trainer.id = p.created_by
+WHERE x.resolved_at IS NULL AND p.deleted_at IS NULL
+ORDER BY x.created_at, x.id
+LIMIT sqlc.arg('page_limit') OFFSET sqlc.arg('page_offset');

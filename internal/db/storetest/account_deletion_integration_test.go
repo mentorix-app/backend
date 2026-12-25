@@ -82,7 +82,7 @@ type clientData struct {
 
 // seedClientData gives client a link to the trainer of base, an assignment, two
 // workout completions with a trainer comment on the first, a block visibility rule,
-// a leaderboard result, a day sticker, a profile photo, two queued notifications, notification settings, a push device, a refresh session, a link code and a consumed invite. tag must differ between calls.
+// a leaderboard result that is hidden and reported, a day sticker, a profile photo, two queued notifications, notification settings, a push device, a refresh session, a link code and a consumed invite. tag must differ between calls.
 func seedClientData(t *testing.T, pool *pgxpool.Pool, base deletionBase, client uuid.UUID, tag string) clientData {
 	t.Helper()
 	ctx := context.Background()
@@ -137,6 +137,19 @@ ON CONFLICT (program_id, block_key) DO NOTHING`, base.programID, base.blockKey, 
 	exec("leaderboard result", `
 INSERT INTO mentorix.program_block_leaderboard_results (program_block_leaderboard_id, client_user_id, reps, rank_value)
 SELECT id, $3, 10, -10 FROM mentorix.program_block_leaderboards WHERE program_id = $1 AND block_key = $2`,
+		base.programID, base.blockKey, client)
+	exec("hidden result", `
+INSERT INTO mentorix.program_block_leaderboard_hidden_clients
+  (program_block_leaderboard_id, client_user_id, hidden_at, hidden_by, reason)
+SELECT id, $3, now(), $4, 'wrong weight' FROM mentorix.program_block_leaderboards WHERE program_id = $1 AND block_key = $2`,
+		base.programID, base.blockKey, client, base.trainerUser)
+	// The client is the reporter too, so that the fixture holds a row under that key.
+	exec("result report", `
+INSERT INTO mentorix.program_block_leaderboard_result_reports (program_block_leaderboard_result_id, reporter_user_id, reason)
+SELECT r.id, r.client_user_id, 'other'
+FROM mentorix.program_block_leaderboard_results r
+JOIN mentorix.program_block_leaderboards l ON l.id = r.program_block_leaderboard_id
+WHERE l.program_id = $1 AND l.block_key = $2 AND r.client_user_id = $3`,
 		base.programID, base.blockKey, client)
 	if err := auth.NewStore(pool).InsertRefreshSession(ctx, client, []byte("session-"+tag), time.Now().Add(time.Hour)); err != nil {
 		t.Fatalf("seed session: %v", err)
@@ -317,6 +330,8 @@ func TestAccountDeletion_removesTheClientAndLeavesEverythingElse(t *testing.T) {
 		"client_day_stickers.user_id", "user_avatars.user_id",
 		"notification_outbox.user_id", "user_notification_settings.user_id", "user_push_devices.user_id",
 		"program_block_leaderboard_results.client_user_id",
+		"program_block_leaderboard_hidden_clients.client_user_id",
+		"program_block_leaderboard_result_reports.reporter_user_id",
 	} {
 		if before[key] == 0 {
 			t.Fatalf("the fixture holds no %s row for the client, so the test would prove nothing: %v", key, before)
@@ -353,23 +368,25 @@ func TestAccountDeletion_removesTheClientAndLeavesEverythingElse(t *testing.T) {
 	// The client held a link, an assignment, two completions (one with a comment), a
 	// rule, a session, a link code and a consumed invite with each of the two trainers.
 	assertTableDeltas(t, countsBefore, tableCounts(t, pool), map[string]int{
-		"users":                              -1,
-		"auth_identities":                    -2, // Google and Telegram
-		"user_roles":                         -1,
-		"auth_refresh_sessions":              -2,
-		"user_link_codes":                    -2,
-		"trainer_clients":                    -2,
-		"program_assignments":                -2,
-		"client_workout_completions":         -4,
-		"client_workout_completion_comments": -2,
-		"program_block_clients":              -2,
-		"program_block_leaderboard_results":  -2,
-		"client_day_stickers":                -2,
-		"user_avatars":                       -1, // one photo per user, however many trainers
-		"notification_outbox":                -4, // the assignment and the reply, per trainer
-		"user_notification_settings":         -1,
-		"user_push_devices":                  -1,
-		"trainer_invites":                    -2,
+		"users":                                    -1,
+		"auth_identities":                          -2, // Google and Telegram
+		"user_roles":                               -1,
+		"auth_refresh_sessions":                    -2,
+		"user_link_codes":                          -2,
+		"trainer_clients":                          -2,
+		"program_assignments":                      -2,
+		"client_workout_completions":               -4,
+		"client_workout_completion_comments":       -2,
+		"program_block_clients":                    -2,
+		"program_block_leaderboard_results":        -2,
+		"program_block_leaderboard_hidden_clients": -2,
+		"program_block_leaderboard_result_reports": -2,
+		"client_day_stickers":                      -2,
+		"user_avatars":                             -1, // one photo per user, however many trainers
+		"notification_outbox":                      -4, // the assignment and the reply, per trainer
+		"user_notification_settings":               -1,
+		"user_push_devices":                        -1,
+		"trainer_invites":                          -2,
 	})
 	if got := rowsFingerprint(t, pool, "client_workout_completions", "client_user_id", neighbour); got != completionsBefore {
 		t.Error("the neighbour's workout completions changed")

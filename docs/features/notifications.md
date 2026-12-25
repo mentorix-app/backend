@@ -1,11 +1,11 @@
 # Notifications
 
-**Status:** implemented (six events, iOS push with Telegram fallback, client settings API)  
-**Code:** `internal/notification/` (outbox, worker, push, settings API, Arena events in `leaderboard.go`), `internal/apns/` (APNs client), `internal/telegramnotify/` (message texts, the Bot API call, app link buttons), `db/migrations/000040_notification_outbox.up.sql`, `db/migrations/000041_push_devices.up.sql`, `db/migrations/000043_leaderboard_reactions.up.sql`
+**Status:** implemented (seven events, iOS push with Telegram fallback, client settings API)  
+**Code:** `internal/notification/` (outbox, worker, push, settings API, Arena events in `leaderboard.go`), `internal/apns/` (APNs client), `internal/telegramnotify/` (message texts, the Bot API call, app link buttons), `db/migrations/000040_notification_outbox.up.sql`, `db/migrations/000041_push_devices.up.sql`, `db/migrations/000043_leaderboard_reactions.up.sql`, `db/migrations/000044_leaderboard_moderation.up.sql`
 
 ## Purpose
 
-A client hears when a trainer assigns a program, updates it, or replies to a workout result, and about the Arena: a new leaderboard, being overtaken, and fires on a result. Each event is written to the `notification_outbox` table in the same transaction as the change that caused it. A worker in the API process sends the rows to the client's iPhone by push when the client has an active device, otherwise to Telegram. A client can switch each category off with the settings API. Devices are described in [push-devices.md](push-devices.md).
+A client hears when a trainer assigns a program, updates it, or replies to a workout result, and about the Arena: a new leaderboard, being overtaken, and fires on a result. A trainer hears in Telegram when an athlete reports a result. Each event is written to the `notification_outbox` table in the same transaction as the change that caused it. A worker in the API process sends the rows to the client's iPhone by push when the client has an active device, otherwise to Telegram. A client can switch each category off with the settings API. Devices are described in [push-devices.md](push-devices.md).
 
 ## Events
 
@@ -17,6 +17,7 @@ A client hears when a trainer assigns a program, updates it, or replies to a wor
 | `leaderboard_new` | `program.Store.SetBlockLeaderboard`, when a leaderboard is created; one row per participant | `leaderboard_new` | `leaderboard_new:<leaderboard_id>:<user_id>` |
 | `leaderboard_overtaken` | `leaderboard.Service.PutResult`, in the transaction of the result write | `leaderboard_overtaken` | none; at most one per 24 hours |
 | `leaderboard_reactions` | `leaderboard.Service.PutReaction`, when a fire is put on a result | `leaderboard_reactions` | `leaderboard_reactions:<result_id>:<due time in microseconds>` |
+| `leaderboard_reported` | `leaderboard.Service.ReportResult`, in the transaction of the report, only when no other report on the result is open | none; Telegram only, to the program's trainer | none; at most one per leaderboard and reported athlete in 24 hours |
 
 - A request that fails before its commit writes no row, so nothing is sent for a change that did not happen.
 - The dedupe key is unique in the table. A second write of the same key does nothing while its row exists.
@@ -44,6 +45,7 @@ Before sending, the worker checks, in order:
    - `program_assigned`: the assignment still belongs to the client with the same completion cycle (`assignment changed`).
    - `program_synced`: the assignment still belongs to the client and points at the row's version (`assignment changed`). A later sync has its own row, so an older one is skipped.
    - `trainer_reply`: the comment still exists and belongs to the client (`comment deleted`).
+   - `leaderboard_reported`: the athlete's result on the leaderboard has an open report (`no open report`).
    - The Arena events: see [leaderboard-notifications.md](leaderboard-notifications.md).
 
 ### Channel choice
@@ -108,11 +110,11 @@ A restart or a failed send does not lose a message, but a message can arrive twi
 
 ## When a row is skipped instead of sent
 
-A `skipped` row is final, except a `leaderboard_overtaken` row that a later event queues again ([leaderboard-notifications.md](leaderboard-notifications.md#timing)). A skip is written only while the payload is still the one the row was claimed with; otherwise the row is claimed again when its lease ends. The reasons are: the category was off when the row came due; the client has no active device and no Telegram sign-in; the event no longer holds for the recipient (see the checks above); or the row expired (see Retention). Settings are read at send time: switching a category off skips its pending rows when they come due, and switching it on again does not send rows already skipped.
+A `skipped` row is final, except a `leaderboard_overtaken` or `leaderboard_reported` row that a later event queues again ([leaderboard-notifications.md](leaderboard-notifications.md)). A skip is written only while the payload is still the one the row was claimed with; otherwise the row is claimed again when its lease ends. The reasons are: the category was off when the row came due; the client has no active device and no Telegram sign-in; the event no longer holds for the recipient (see the checks above); or the row expired (see Retention). Settings are read at send time: switching a category off skips its pending rows when they come due, and switching it on again does not send rows already skipped.
 
 ## Retention
 
-- `program_assigned`, `program_synced` and `leaderboard_overtaken` rows expire 48 hours after `created_at`; `leaderboard_new` and `leaderboard_reactions` rows 49 hours after it, so a message due up to an hour later is not expired early; `trainer_reply` rows after 7 days. An expired `pending` row becomes `skipped`, reason `expired`. Expiry is checked when a row is due, so a row waiting for a retry expires at its next due time, at most 1 hour late.
+- `program_assigned`, `program_synced`, `leaderboard_overtaken` and `leaderboard_reported` rows expire 48 hours after `created_at`; `leaderboard_new` and `leaderboard_reactions` rows 49 hours after it, so a message due up to an hour later is not expired early; `trainer_reply` rows after 7 days. An expired `pending` row becomes `skipped`, reason `expired`. Expiry is checked when a row is due, so a row waiting for a retry expires at its next due time, at most 1 hour late.
 - Finished rows (`sent`, `skipped`, `failed`) are deleted 30 days after `created_at`. The worker does this itself, at most once an hour. The janitor does not touch the table.
 
 ## What a push contains

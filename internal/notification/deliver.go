@@ -189,6 +189,8 @@ func sendFailure(row sqlc.ClaimNotificationRow, err error) outcome {
 type notice struct {
 	wanted  func(sqlc.GetNotificationSettingsRow) bool
 	content func(ctx context.Context) (content, error)
+	// telegramOnly leaves the recipient's phones alone.
+	telegramOnly bool
 }
 
 // content is one event as both channels say it.
@@ -228,7 +230,7 @@ func (w *Worker) prepare(ctx context.Context, row sqlc.ClaimNotificationRow) (de
 		return d, errNotSendable{skipped("category off")}
 	}
 
-	if w.push != nil {
+	if w.push != nil && !n.telegramOnly {
 		d.devices, err = w.store.ListActivePushDevices(ctx, sqlc.ListActivePushDevicesParams{
 			UserID:    row.UserID,
 			SeenSince: w.now().Add(-activeDeviceWindow),
@@ -306,6 +308,8 @@ func (w *Worker) notice(row sqlc.ClaimNotificationRow) (notice, error) {
 		return w.overtakenNotice(row)
 	case eventLeaderboardReactions:
 		return w.reactionsNotice(row)
+	case eventLeaderboardReported:
+		return w.reportedNotice(row)
 	default:
 		return notice{}, fmt.Errorf("%w: unknown event type %q", errRender, row.EventType)
 	}

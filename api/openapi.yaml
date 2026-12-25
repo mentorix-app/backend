@@ -718,6 +718,104 @@ paths:
         "403":
           description: Admin role required
 
+  /admin/leaderboard-reports:
+    get:
+      tags: [admin]
+      summary: The open leaderboard reports, oldest first (admin only)
+      description: >
+        Reports in deleted programs are not listed. Those on former participants and on
+        switched off leaderboards are.
+      operationId: adminListLeaderboardReports
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: A page of the queue
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminLeaderboardReportList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Admin role required
+
+  /admin/leaderboard-reports/{report_id}/resolve:
+    parameters:
+      - name: report_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [admin]
+      summary: Act on a leaderboard report (admin only)
+      description: >
+        `dismiss` closes this report. `hide_result` takes the result off the ranking and
+        closes every open report on it; without a `reason` a hide that is already there
+        stays as it is. `remove_avatar` removes the photo the athlete uploaded (the
+        Telegram photo, if any, shows again) and closes this report. On a closed report
+        `dismiss` changes nothing, the other two answer `409` and change nothing.
+      operationId: adminResolveLeaderboardReport
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminLeaderboardReportResolveRequest"
+      responses:
+        "204":
+          description: Done
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Admin role required
+        "404":
+          description: No such report, or its program is deleted (code `leaderboard_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The report is closed already, for `hide_result` and `remove_avatar` (code `report_already_resolved`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The body is over the limit (code `payload_too_large`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /exercises:
     get:
       tags: [exercises]
@@ -3512,7 +3610,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: No such result, its leaderboard is off, or the caller or its owner takes no part (code `leaderboard_not_found`)
+          description: No such result, it is hidden, its leaderboard is off, or the caller or its owner takes no part (code `leaderboard_not_found`)
           content:
             application/json:
               schema:
@@ -3554,7 +3652,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: No such result, its leaderboard is off, or the caller or its owner takes no part (code `leaderboard_not_found`)
+          description: No such result, it is hidden, its leaderboard is off, or the caller or its owner takes no part (code `leaderboard_not_found`)
           content:
             application/json:
               schema:
@@ -3643,6 +3741,212 @@ paths:
           description: The caller is not a trainer
         "404":
           description: Not the caller's program (code `not_found`), or no such leaderboard in it (code `leaderboard_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /client/leaderboard-results/{result_id}/reports:
+    parameters:
+      - name: result_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [client]
+      summary: Report another athlete's result
+      description: >
+        The trainer of the program and the admins see the report and who made it; the
+        athlete of the result never does. One open report of an athlete on a result: a
+        repeat returns it unchanged. After it is closed a new one can be made. The checks
+        run in the order 404, 422, 403.
+      operationId: clientReportLeaderboardResult
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaderboardReportRequest"
+      responses:
+        "200":
+          description: The caller's open report that was already there
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaderboardReport"
+        "201":
+          description: The new report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaderboardReport"
+        "400":
+          description: Invalid id, JSON, reason or comment (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The caller has no result on this leaderboard (code `leaderboard_locked`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: No such result, it is hidden, its leaderboard is off, or the caller or its owner takes no part (code `leaderboard_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The body is over the limit (code `payload_too_large`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: The result is the caller's own (code `cannot_report_own_result`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /trainer/leaderboard-reports/{report_id}/resolve:
+    parameters:
+      - name: report_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [trainer]
+      summary: Close a report
+      description: >
+        No body. A closed report is left as it is. The report also leaves the admin queue.
+      operationId: trainerResolveLeaderboardReport
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: The report is closed
+        "400":
+          description: Invalid id (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The caller is not a trainer
+        "404":
+          description: No such report in a program of the caller's that is not deleted (code `leaderboard_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The body is over the limit (code `payload_too_large`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /trainer/leaderboard-results/{result_id}/hide:
+    parameters:
+      - name: result_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [trainer]
+      summary: Take a result off the ranking
+      description: >
+        The hide belongs to the athlete on that leaderboard: deleting the result and
+        entering it again does not lift it. Hiding again replaces the reason and time and
+        clears `edited_after_hidden`. Works on a switched off leaderboard, an archived
+        program and a former participant's result. The athlete is not told.
+      operationId: trainerHideLeaderboardResult
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaderboardHideRequest"
+      responses:
+        "204":
+          description: Done
+        "400":
+          description: Invalid id, JSON or reason (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The caller is not a trainer
+        "404":
+          description: No such result in a program of the caller's that is not deleted (code `leaderboard_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The body is over the limit (code `payload_too_large`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /trainer/leaderboard-results/{result_id}/unhide:
+    parameters:
+      - name: result_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [trainer]
+      summary: Put a hidden result back into the ranking
+      description: >
+        No body. A visible result is left as it is. Nothing is announced to anyone.
+      operationId: trainerUnhideLeaderboardResult
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Done
+        "400":
+          description: Invalid id (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The caller is not a trainer
+        "404":
+          description: No such result in a program of the caller's that is not deleted (code `leaderboard_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The body is over the limit (code `payload_too_large`)
           content:
             application/json:
               schema:
@@ -5921,7 +6225,7 @@ components:
 
     LeaderboardMyStatus:
       type: string
-      description: '`hidden` is not produced yet.'
+      description: '`hidden` means the trainer took the caller''s result off the ranking.'
       enum:
         - not_submitted
         - submitted
@@ -5930,7 +6234,7 @@ components:
     LeaderboardResultHidden:
       type: object
       description: >-
-        Why a result was taken off the ranking. Not produced yet.
+        When and why the trainer took a result off the ranking.
       required: [hidden_at, reason]
       properties:
         hidden_at:
@@ -5938,6 +6242,7 @@ components:
           format: date-time
         reason:
           type: string
+          description: Empty when an admin hid the result without one.
 
     LeaderboardAvatar:
       type: object
@@ -5999,7 +6304,7 @@ components:
           type: integer
         submitted_count:
           type: integer
-          description: Participants with a result.
+          description: Participants with a result that is not hidden.
         not_submitted_count:
           type: integer
         teaser_avatars:
@@ -6018,6 +6323,7 @@ components:
         my_rank:
           type: integer
           nullable: true
+          description: Null without a result or while it is hidden.
         my_score:
           nullable: true
           allOf:
@@ -6080,13 +6386,17 @@ components:
           format: uuid
         rank:
           type: integer
+          nullable: true
+          description: Null while the result is hidden.
         score:
           $ref: "#/components/schemas/LeaderboardScore"
         note:
           type: string
         hidden:
           nullable: true
-          description: Always null for now.
+          description: >-
+            Set while the trainer keeps the result off the ranking. The caller still sees
+            the ranking, without an own entry.
           allOf:
             - $ref: "#/components/schemas/LeaderboardResultHidden"
         submitted_at:
@@ -6170,7 +6480,7 @@ components:
           type: integer
         submitted_count:
           type: integer
-          description: Participants with a result.
+          description: Participants with a result that is not hidden.
         not_submitted_count:
           type: integer
         teaser_avatars:
@@ -6201,7 +6511,7 @@ components:
             previous_rank:
               type: integer
               nullable: true
-              description: The caller's place before this write; null for a first result.
+              description: The caller's place before this write; null for a first or a hidden result.
 
     ClientLeaderboardResultRequest:
       type: object
@@ -6238,6 +6548,171 @@ components:
           maxLength: 1000
           description: Trimmed; line breaks and tabs are the only control characters allowed.
 
+    LeaderboardHideRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Trimmed, one line, no control or format characters. The athlete sees it.
+
+    LeaderboardReportReason:
+      type: string
+      enum: [inappropriate_name, inappropriate_avatar, fake_result, other]
+
+    AdminLeaderboardReportAction:
+      type: string
+      enum: [dismiss, hide_result, remove_avatar]
+
+    LeaderboardReportRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          $ref: "#/components/schemas/LeaderboardReportReason"
+        comment:
+          type: string
+          maxLength: 500
+          description: Trimmed; line breaks and tabs are the only control characters allowed, and no format characters such as direction controls.
+
+    LeaderboardReport:
+      type: object
+      description: A report as its author gets it.
+      required: [report_id, result_id, reason, comment, created_at]
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        result_id:
+          type: string
+          format: uuid
+        reason:
+          $ref: "#/components/schemas/LeaderboardReportReason"
+        comment:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    LeaderboardPerson:
+      type: object
+      required: [user_id, display_name]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        display_name:
+          type: string
+
+    TrainerLeaderboardReport:
+      type: object
+      required: [report_id, reason, comment, created_at, reporter]
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        reason:
+          $ref: "#/components/schemas/LeaderboardReportReason"
+        comment:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        reporter:
+          $ref: "#/components/schemas/LeaderboardPerson"
+
+    AdminLeaderboardReportList:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminLeaderboardReport"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+
+    AdminLeaderboardReport:
+      type: object
+      required: [report_id, reason, comment, created_at, reporter, result, athlete, leaderboard, program, trainer]
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        reason:
+          $ref: "#/components/schemas/LeaderboardReportReason"
+        comment:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        reporter:
+          $ref: "#/components/schemas/LeaderboardPerson"
+        result:
+          $ref: "#/components/schemas/AdminLeaderboardReportResult"
+        athlete:
+          $ref: "#/components/schemas/TrainerLeaderboardAthlete"
+        leaderboard:
+          $ref: "#/components/schemas/AdminLeaderboardReportBoard"
+        program:
+          $ref: "#/components/schemas/AdminLeaderboardReportProgram"
+        trainer:
+          $ref: "#/components/schemas/LeaderboardPerson"
+
+    AdminLeaderboardReportResult:
+      type: object
+      required: [result_id, score, score_type, note, hidden]
+      properties:
+        result_id:
+          type: string
+          format: uuid
+        score:
+          $ref: "#/components/schemas/LeaderboardScore"
+        score_type:
+          $ref: "#/components/schemas/LeaderboardScoreType"
+        note:
+          type: string
+        hidden:
+          nullable: true
+          description: Set while the result is off the ranking.
+          allOf:
+            - $ref: "#/components/schemas/LeaderboardResultHidden"
+
+    AdminLeaderboardReportBoard:
+      type: object
+      required: [leaderboard_id, title]
+      properties:
+        leaderboard_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+
+    AdminLeaderboardReportProgram:
+      type: object
+      required: [program_id, name, name_ru]
+      properties:
+        program_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        name_ru:
+          type: string
+
+    AdminLeaderboardReportResolveRequest:
+      type: object
+      required: [action]
+      properties:
+        action:
+          $ref: "#/components/schemas/AdminLeaderboardReportAction"
+        reason:
+          type: string
+          maxLength: 200
+          description: Used by `hide_result` only; absent or empty for none. Trimmed, one line, no control or format characters.
+
     TrainerLeaderboardItem:
       type: object
       required: [leaderboard_id, title, score_type, enabled, block_type, week_number, day_number, participants_count, submitted_count, hidden_count, open_reports_count, last_result_at]
@@ -6268,10 +6743,10 @@ components:
           type: integer
         hidden_count:
           type: integer
-          description: Always 0 for now.
+          description: Participants whose result is hidden; they are not in `submitted_count`.
         open_reports_count:
           type: integer
-          description: Always 0 for now.
+          description: Open reports on the results of the leaderboard, those of former participants included.
         last_result_at:
           type: string
           format: date-time
@@ -6288,12 +6763,12 @@ components:
 
     TrainerLeaderboardEntry:
       type: object
-      required: [rank, result_id, user_id, display_name, avatar_url, score, note, submitted_at, modified_at, version_number, is_participant, reactions_count, hidden, open_reports_count]
+      required: [rank, result_id, user_id, display_name, avatar_url, score, note, submitted_at, modified_at, version_number, is_participant, reactions_count, hidden, open_reports_count, edited_after_hidden, reports]
       properties:
         rank:
           type: integer
           nullable: true
-          description: Null for a former participant.
+          description: Null for a former participant and for a hidden result.
         result_id:
           type: string
           format: uuid
@@ -6327,12 +6802,19 @@ components:
           description: Reactions on this result, also of athletes who left the program since.
         hidden:
           nullable: true
-          description: Always null for now.
+          description: Set while the result is off the ranking.
           allOf:
             - $ref: "#/components/schemas/LeaderboardResultHidden"
         open_reports_count:
           type: integer
-          description: Always 0 for now.
+        reports:
+          type: array
+          description: The open reports on this result, oldest first.
+          items:
+            $ref: "#/components/schemas/TrainerLeaderboardReport"
+        edited_after_hidden:
+          type: boolean
+          description: The athlete changed or re-entered the result since it was hidden.
 
     TrainerLeaderboardAthlete:
       type: object
@@ -6385,6 +6867,7 @@ components:
         rank:
           type: integer
           nullable: true
+          description: Null while the result is hidden.
         participants_count:
           type: integer
         submitted_at:

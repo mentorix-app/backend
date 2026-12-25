@@ -154,6 +154,16 @@ type MentorixProgramBlockLeaderboard struct {
 	ModifiedBy pgtype.UUID        `json:"modified_by"`
 }
 
+type MentorixProgramBlockLeaderboardHiddenClient struct {
+	ID                        pgtype.UUID `json:"id"`
+	ProgramBlockLeaderboardID pgtype.UUID `json:"program_block_leaderboard_id"`
+	ClientUserID              pgtype.UUID `json:"client_user_id"`
+	HiddenAt                  time.Time   `json:"hidden_at"`
+	HiddenBy                  pgtype.UUID `json:"hidden_by"`
+	Reason                    string      `json:"reason"`
+	EditedAfterHidden         bool        `json:"edited_after_hidden"`
+}
+
 type MentorixProgramBlockLeaderboardParticipant struct {
 	ProgramBlockLeaderboardID    pgtype.UUID `json:"program_block_leaderboard_id"`
 	ClientUserID                 pgtype.UUID `json:"client_user_id"`
@@ -193,6 +203,17 @@ type MentorixProgramBlockLeaderboardResultReaction struct {
 	ReactionType                    string             `json:"reaction_type"`
 	CreatedAt                       time.Time          `json:"created_at"`
 	RemovedAt                       pgtype.Timestamptz `json:"removed_at"`
+}
+
+type MentorixProgramBlockLeaderboardResultReport struct {
+	ID                              pgtype.UUID        `json:"id"`
+	ProgramBlockLeaderboardResultID pgtype.UUID        `json:"program_block_leaderboard_result_id"`
+	ReporterUserID                  pgtype.UUID        `json:"reporter_user_id"`
+	Reason                          string             `json:"reason"`
+	Comment                         string             `json:"comment"`
+	CreatedAt                       time.Time          `json:"created_at"`
+	ResolvedAt                      pgtype.Timestamptz `json:"resolved_at"`
+	ResolvedBy                      pgtype.UUID        `json:"resolved_by"`
 }
 
 type MentorixProgramVersion struct {

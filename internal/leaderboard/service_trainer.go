@@ -15,23 +15,24 @@ import (
 // standings of each. leaderboardID narrows it to one.
 func (s *Service) trainerBoards(
 	ctx context.Context, trainerUserID, programID uuid.UUID, leaderboardID *uuid.UUID,
-) ([]TrainerListItem, map[uuid.UUID][]standing, error) {
+) ([]TrainerListItem, map[uuid.UUID][]standing, openReports, error) {
+	var none openReports
 	owns, err := s.store.q.TrainerOwnsProgram(ctx, sqlc.TrainerOwnsProgramParams{
 		ID:        pgconv.ToPGUUID(programID),
 		CreatedBy: pgconv.ToPGUUID(trainerUserID),
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("check program owner: %w", err)
+		return nil, nil, none, fmt.Errorf("check program owner: %w", err)
 	}
 	if !owns {
-		return nil, nil, ErrProgramNotFound
+		return nil, nil, none, ErrProgramNotFound
 	}
 	boards, err := s.store.q.ListTrainerLeaderboards(ctx, sqlc.ListTrainerLeaderboardsParams{
 		ProgramID:     pgconv.ToPGUUID(programID),
 		LeaderboardID: optionalUUID(leaderboardID),
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("list leaderboards: %w", err)
+		return nil, nil, none, fmt.Errorf("list leaderboards: %w", err)
 	}
 	ids := make([]uuid.UUID, 0, len(boards))
 	for _, b := range boards {
@@ -39,7 +40,11 @@ func (s *Service) trainerBoards(
 	}
 	rows, err := standings(ctx, s.store.q, uuid.Nil, ids)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, none, err
+	}
+	reports, err := loadOpenReports(ctx, s.store.q, ids)
+	if err != nil {
+		return nil, nil, none, err
 	}
 	items := make([]TrainerListItem, 0, len(boards))
 	for _, b := range boards {
@@ -47,7 +52,8 @@ func (s *Service) trainerBoards(
 		item := TrainerListItem{
 			LeaderboardID: id, Title: b.Title, ScoreType: ScoreType(b.ScoreType), Enabled: b.Enabled,
 			ParticipantsCount: len(rows[id]), SubmittedCount: len(ranked(rows[id])),
-			LastResultAt: lastResultAt(rows[id]),
+			LastResultAt: lastResultAt(rows[id]), HiddenCount: hiddenCount(rows[id]),
+			OpenReportsCount: reports.perBoard[id],
 		}
 		if b.BlockType != "" {
 			blockType, week, day := b.BlockType, int(b.WeekNumber), int(b.DayNumber)
@@ -55,12 +61,23 @@ func (s *Service) trainerBoards(
 		}
 		items = append(items, item)
 	}
-	return items, rows, nil
+	return items, rows, reports, nil
+}
+
+// hiddenCount counts the participants whose result is hidden.
+func hiddenCount(rows []standing) int {
+	n := 0
+	for _, s := range rows {
+		if s.Result != nil && s.Result.Hidden != nil {
+			n++
+		}
+	}
+	return n
 }
 
 // TrainerList returns the leaderboards of a program, the switched off ones included.
 func (s *Service) TrainerList(ctx context.Context, trainerUserID, programID uuid.UUID) (TrainerListResponse, error) {
-	items, _, err := s.trainerBoards(ctx, trainerUserID, programID, nil)
+	items, _, _, err := s.trainerBoards(ctx, trainerUserID, programID, nil)
 	if err != nil {
 		return TrainerListResponse{}, err
 	}
@@ -70,7 +87,7 @@ func (s *Service) TrainerList(ctx context.Context, trainerUserID, programID uuid
 // TrainerRanking returns every result of one leaderboard, those of former participants
 // included, and who has not entered one.
 func (s *Service) TrainerRanking(ctx context.Context, trainerUserID, programID, leaderboardID uuid.UUID) (TrainerRanking, error) {
-	items, rows, err := s.trainerBoards(ctx, trainerUserID, programID, &leaderboardID)
+	items, rows, reports, err := s.trainerBoards(ctx, trainerUserID, programID, &leaderboardID)
 	if err != nil {
 		return TrainerRanking{}, err
 	}
@@ -88,8 +105,7 @@ func (s *Service) TrainerRanking(ctx context.Context, trainerUserID, programID, 
 			})
 			continue
 		}
-		rank := p.Rank
-		out.Entries = append(out.Entries, s.trainerEntry(p, &rank))
+		out.Entries = append(out.Entries, s.trainerEntry(p, true, reports))
 	}
 
 	former, err := s.store.q.ListFormerLeaderboardResults(ctx, sqlc.ListFormerLeaderboardResultsParams{
@@ -116,8 +132,11 @@ func (s *Service) TrainerRanking(ctx context.Context, trainerUserID, programID, 
 				Note: r.Note, VersionNumber: intPtr(r.VersionNumber),
 				SubmittedAt: r.SubmittedAt.UTC(), ModifiedAt: r.ModifiedAt.UTC(),
 				ReactionsCount: int(r.ReactionsCount),
+				Hidden:         hidden(r.HiddenAt, r.HiddenReason),
+
+				EditedAfterHidden: r.EditedAfterHidden != nil && *r.EditedAfterHidden,
 			},
-		}, nil))
+		}, false, reports))
 	}
 
 	outdated, err := s.store.q.CountLeaderboardOutdatedAssignments(ctx, pgconv.ToPGUUID(leaderboardID))
@@ -128,12 +147,22 @@ func (s *Service) TrainerRanking(ctx context.Context, trainerUserID, programID, 
 	return out, nil
 }
 
-// trainerEntry is one result row; a nil rank marks a former participant.
-func (s *Service) trainerEntry(p standing, rank *int) TrainerEntry {
+// trainerEntry is one result row. A former participant and a hidden result have no place.
+func (s *Service) trainerEntry(p standing, participant bool, reports openReports) TrainerEntry {
 	r := p.Result
+	var rank *int
+	if participant {
+		rank = p.place()
+	}
+	open := reports.byResult[r.ID]
+	if open == nil {
+		open = []TrainerReport{}
+	}
 	return TrainerEntry{
 		Rank: rank, ResultID: r.ID, UserID: p.UserID, DisplayName: p.DisplayName, AvatarURL: s.avatarURL.of(p),
 		Score: r.Score, Note: r.Note, SubmittedAt: r.SubmittedAt, ModifiedAt: r.ModifiedAt,
-		VersionNumber: r.VersionNumber, IsParticipant: rank != nil, ReactionsCount: r.ReactionsCount,
+		VersionNumber: r.VersionNumber, IsParticipant: participant, ReactionsCount: r.ReactionsCount,
+		Hidden: r.Hidden, EditedAfterHidden: r.EditedAfterHidden,
+		OpenReportsCount: len(open), Reports: open,
 	}
 }

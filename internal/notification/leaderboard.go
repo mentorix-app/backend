@@ -201,6 +201,34 @@ func (w *Worker) reactionsNotice(row sqlc.ClaimNotificationRow) (notice, error) 
 	}, nil
 }
 
+// reportedNotice tells the trainer of a report on a result. It names the athlete of the
+// result and never who reported. It has no settings switch and goes to Telegram only.
+func (w *Worker) reportedNotice(row sqlc.ClaimNotificationRow) (notice, error) {
+	var ev LeaderboardReported
+	if err := decode(row.Payload, &ev); err != nil {
+		return notice{}, err
+	}
+	return notice{
+		telegramOnly: true,
+		wanted:       func(sqlc.GetNotificationSettingsRow) bool { return true },
+		content: func(ctx context.Context) (content, error) {
+			reported, err := w.store.GetLeaderboardReportedNotice(ctx, sqlc.GetLeaderboardReportedNoticeParams{
+				LeaderboardID:   pgconv.ToPGUUID(ev.LeaderboardID),
+				AthleteUserID:   pgconv.ToPGUUID(ev.AthleteUserID),
+				RecipientUserID: row.UserID,
+			})
+			if errors.Is(err, pgx.ErrNoRows) {
+				return content{}, errNotSendable{skipped("no open report")}
+			}
+			if err != nil {
+				return content{}, fmt.Errorf("leaderboard report: %w", err)
+			}
+			return content{text: "⚑ Жалоба на результат в " + shortName(reported.Title, "Арена") + ": " +
+				shortName(reported.DisplayName, "Атлет")}, nil
+		},
+	}, nil
+}
+
 // leaderboardTitle is the title of a leaderboard that is on and that the recipient takes
 // part in; otherwise the row is not sent.
 func (w *Worker) leaderboardTitle(ctx context.Context, recipient pgtype.UUID, leaderboardID uuid.UUID) (string, error) {

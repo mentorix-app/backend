@@ -22,6 +22,22 @@ type fakeAPI struct {
 	programID *uuid.UUID
 	request   ResultRequest
 	reaction  string
+	reason    string
+	moderated string
+	report    ReportRequest
+	repeated  bool
+}
+
+func (f *fakeAPI) ReportResult(_ context.Context, _, _ uuid.UUID, req ReportRequest) (OwnReport, bool, error) {
+	f.calls++
+	f.report = req
+	return OwnReport{}, !f.repeated, f.err
+}
+
+func (f *fakeAPI) ResolveReport(context.Context, uuid.UUID, uuid.UUID) error {
+	f.calls++
+	f.moderated = "resolve"
+	return f.err
 }
 
 func (f *fakeAPI) List(_ context.Context, _ uuid.UUID, programID *uuid.UUID) (ListResponse, error) {
@@ -66,6 +82,18 @@ func (f *fakeAPI) TrainerList(context.Context, uuid.UUID, uuid.UUID) (TrainerLis
 func (f *fakeAPI) TrainerRanking(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (TrainerRanking, error) {
 	f.calls++
 	return TrainerRanking{}, f.err
+}
+
+func (f *fakeAPI) HideResult(_ context.Context, _, _ uuid.UUID, reason string) error {
+	f.calls++
+	f.moderated, f.reason = "hide", reason
+	return f.err
+}
+
+func (f *fakeAPI) UnhideResult(context.Context, uuid.UUID, uuid.UUID) error {
+	f.calls++
+	f.moderated = "unhide"
+	return f.err
 }
 
 func serve(api *fakeAPI, handle func(*Handlers) echo.HandlerFunc, target, body string, params map[string]string, signedIn bool) *httptest.ResponseRecorder {
@@ -113,6 +141,10 @@ var routes = map[string]struct {
 	"delete reaction": {func(h *Handlers) echo.HandlerFunc { return h.DeleteReaction }, []string{"result_id"}, 200},
 	"trainer list":    {func(h *Handlers) echo.HandlerFunc { return h.TrainerList }, []string{"program_id"}, 200},
 	"trainer ranking": {func(h *Handlers) echo.HandlerFunc { return h.TrainerRanking }, []string{"program_id", "leaderboard_id"}, 200},
+	"hide":            {func(h *Handlers) echo.HandlerFunc { return h.HideResult }, []string{"result_id"}, 204},
+	"unhide":          {func(h *Handlers) echo.HandlerFunc { return h.UnhideResult }, []string{"result_id"}, 204},
+	"report":          {func(h *Handlers) echo.HandlerFunc { return h.ReportResult }, []string{"result_id"}, 201},
+	"resolve report":  {func(h *Handlers) echo.HandlerFunc { return h.ResolveReport }, []string{"report_id"}, 204},
 }
 
 func TestHandlers_statusAndCodes(t *testing.T) {
@@ -153,6 +185,8 @@ func TestHandlers_statusAndCodes(t *testing.T) {
 			{ErrInvalidInput, 400, "bad_request"},
 			{ErrLocked, 403, "leaderboard_locked"},
 			{ErrOwnResult, 422, "cannot_react_own_result"},
+			{ErrOwnReport, 422, "cannot_report_own_result"},
+			{ErrReportResolved, 409, "report_already_resolved"},
 			{errors.New("secret cause"), 500, "internal_error"},
 		} {
 			rec := serve(&fakeAPI{err: tc.err}, route.handle, "/", body, params, true)
@@ -217,5 +251,38 @@ func TestHandlers_reaction_body(t *testing.T) {
 		if !strings.HasPrefix(name, api.reaction) {
 			t.Errorf("%s called %q", name, api.reaction)
 		}
+	}
+}
+
+func TestHandlers_moderation(t *testing.T) {
+	params := map[string]string{"result_id": uuid.NewString()}
+	api := &fakeAPI{}
+	rec := serve(api, routes["hide"].handle, "/", `{"reason":"Not the workout"}`, params, true)
+	if rec.Code != 204 || api.moderated != "hide" || api.reason != "Not the workout" || rec.Body.Len() != 0 {
+		t.Fatalf("hide: %d %q %q %s", rec.Code, api.moderated, api.reason, rec.Body)
+	}
+	for _, body := range []string{`{`, `{"reason":5}`} {
+		api = &fakeAPI{}
+		if rec := serve(api, routes["hide"].handle, "/", body, params, true); rec.Code != 400 || api.calls != 0 {
+			t.Errorf("hide %q: %d after %d calls", body, rec.Code, api.calls)
+		}
+	}
+	api = &fakeAPI{}
+	if rec := serve(api, routes["unhide"].handle, "/", "", params, true); rec.Code != 204 || api.moderated != "unhide" {
+		t.Errorf("unhide: %d %q", rec.Code, api.moderated)
+	}
+}
+
+func TestHandlers_ReportResult(t *testing.T) {
+	report := routes["report"].handle
+	params := map[string]string{"result_id": uuid.NewString()}
+	api := &fakeAPI{repeated: true}
+	rec := serve(api, report, "/", `{"reason":"other","comment":"c"}`, params, true)
+	if rec.Code != 200 || api.report != (ReportRequest{Reason: ReportReasonOther, Comment: "c"}) {
+		t.Errorf("repeat: %d %+v", rec.Code, api.report)
+	}
+	api = &fakeAPI{}
+	if rec := serve(api, report, "/", `{`, params, true); rec.Code != 400 || api.calls != 0 {
+		t.Errorf("bad JSON: %d after %d calls", rec.Code, api.calls)
 	}
 }

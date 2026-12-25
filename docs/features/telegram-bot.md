@@ -28,7 +28,7 @@ Client interface in Telegram: accept invite, menu, view program, mark workout da
 
 ## Notifications (outgoing)
 
-Six events. Each one is written to the notification outbox in the transaction of the change that caused it, and the API's worker sends it to the client's iPhone when the client has an active device, otherwise to Telegram, so the request never waits for either. Nothing is sent to Telegram without `BOT_TOKEN`, and a client can switch each category off. Channels, delivery, retries, skips and retention are in [notifications.md](notifications.md); the Arena events are in [leaderboard-notifications.md](leaderboard-notifications.md).
+Six events for clients. Each one is written to the notification outbox in the transaction of the change that caused it, and the API's worker sends it to the client's iPhone when the client has an active device, otherwise to Telegram, so the request never waits for either. Nothing is sent to Telegram without `BOT_TOKEN`, and a client can switch each category off. Channels, delivery, retries, skips and retention are in [notifications.md](notifications.md); the Arena events are in [leaderboard-notifications.md](leaderboard-notifications.md).
 
 | Event | Trigger |
 | ------- | ------- |
@@ -38,6 +38,8 @@ Six events. Each one is written to the notification outbox in the transaction of
 | New leaderboard | `PUT /programs/{id}/weeks/{week_id}/blocks/{block_id}/leaderboard` creates a leaderboard on a block; sent 5 minutes later to each participant |
 | Overtaken in the Arena | another athlete's `PUT /client/leaderboards/{leaderboard_id}/result` moves this athlete to a worse place |
 | Fire on a result | `PUT /client/leaderboard-results/{result_id}/reaction` on the athlete's result |
+
+A trainer gets one Telegram message: a report on a result, sent once while the result has an open report ([leaderboard-notifications.md](leaderboard-notifications.md#reports)).
 
 No notification for: program removal (`program_id: null`), invite acceptance (welcome shown in bot), a client that a sync skipped ([programs.md](programs.md)), a leaderboard switched on again, renamed or copied.
 

@@ -38,7 +38,7 @@ func removeAvatarRequest(h *Handlers, id string) (*httptest.ResponseRecorder, er
 
 func TestRemoveAvatar_is204AndIdempotent(t *testing.T) {
 	avatars := &fakeAvatars{}
-	h := NewHandlers(&Service{avatars: avatars}, nil, testJWTSecret)
+	h := NewHandlers(&Service{avatars: avatars}, nil, nil, testJWTSecret)
 	target := uuid.New()
 	for i := 0; i < 2; i++ {
 		rec, err := removeAvatarRequest(h, target.String())
@@ -53,7 +53,7 @@ func TestRemoveAvatar_is204AndIdempotent(t *testing.T) {
 
 func TestRemoveAvatar_badID(t *testing.T) {
 	avatars := &fakeAvatars{}
-	h := NewHandlers(&Service{avatars: avatars}, nil, testJWTSecret)
+	h := NewHandlers(&Service{avatars: avatars}, nil, nil, testJWTSecret)
 	_, err := removeAvatarRequest(h, "not-a-uuid")
 	he, ok := err.(*echo.HTTPError)
 	if !ok || he.Code != http.StatusBadRequest || he.Message != httpx.MsgInvalidUserID {
@@ -65,7 +65,7 @@ func TestRemoveAvatar_badID(t *testing.T) {
 }
 
 func TestRemoveAvatar_storeFailureIs500WithoutTheCause(t *testing.T) {
-	h := NewHandlers(&Service{avatars: &fakeAvatars{err: errors.New("db down")}}, nil, testJWTSecret)
+	h := NewHandlers(&Service{avatars: &fakeAvatars{err: errors.New("db down")}}, nil, nil, testJWTSecret)
 	_, err := removeAvatarRequest(h, uuid.NewString())
 	he, ok := err.(*echo.HTTPError)
 	if !ok || he.Code != http.StatusInternalServerError || he.Message != httpx.MsgInternal {
@@ -76,7 +76,7 @@ func TestRemoveAvatar_storeFailureIs500WithoutTheCause(t *testing.T) {
 func TestRemoveAvatar_isMountedUnderTheAdminGroup(t *testing.T) {
 	e := echo.New()
 	e.HTTPErrorHandler = httpx.ErrorHandler
-	NewHandlers(&Service{avatars: &fakeAvatars{}}, nil, testJWTSecret).Mount(e)
+	NewHandlers(&Service{avatars: &fakeAvatars{}}, nil, nil, testJWTSecret).Mount(e)
 	req := httptest.NewRequest(http.MethodDelete, "/admin/users/"+uuid.NewString()+"/avatar", nil)
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, req)
@@ -93,7 +93,7 @@ func TestNewService_hasAvatars(t *testing.T) {
 
 func TestRemoveAvatar_logsWhoRemovedWhoseWithoutImageData(t *testing.T) {
 	var logs bytes.Buffer
-	h := NewHandlers(&Service{avatars: &fakeAvatars{}}, nil, testJWTSecret).WithLogger(slog.New(slog.NewTextHandler(&logs, nil)))
+	h := NewHandlers(&Service{avatars: &fakeAvatars{}}, nil, nil, testJWTSecret).WithLogger(slog.New(slog.NewTextHandler(&logs, nil)))
 	adminID, target := uuid.New(), uuid.New()
 	e := echo.New()
 	rec := httptest.NewRecorder()
@@ -115,7 +115,7 @@ func TestRemoveAvatar_logsWhoRemovedWhoseWithoutImageData(t *testing.T) {
 
 func TestRemoveAvatar_noLogLineWhenTheRemovalFails(t *testing.T) {
 	var logs bytes.Buffer
-	h := NewHandlers(&Service{avatars: &fakeAvatars{err: errors.New("db down")}}, nil, testJWTSecret).WithLogger(slog.New(slog.NewTextHandler(&logs, nil)))
+	h := NewHandlers(&Service{avatars: &fakeAvatars{err: errors.New("db down")}}, nil, nil, testJWTSecret).WithLogger(slog.New(slog.NewTextHandler(&logs, nil)))
 	if _, err := removeAvatarRequest(h, uuid.NewString()); err == nil {
 		t.Fatal("expected an error")
 	}

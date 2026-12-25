@@ -227,6 +227,43 @@ func (q *Queries) GetLeaderboardReactionsSince(ctx context.Context, dedupeKey st
 	return since, err
 }
 
+const getLeaderboardReportedNotice = `-- name: GetLeaderboardReportedNotice :one
+SELECT l.title, u.display_name
+FROM mentorix.program_block_leaderboard_results r
+JOIN mentorix.program_block_leaderboards l ON l.id = r.program_block_leaderboard_id
+JOIN mentorix.programs p ON p.id = l.program_id
+JOIN mentorix.users u ON u.id = r.client_user_id
+WHERE r.program_block_leaderboard_id = $1
+  AND r.client_user_id = $2
+  AND p.created_by = $3
+  AND p.deleted_at IS NULL
+  AND EXISTS (
+    SELECT 1 FROM mentorix.program_block_leaderboard_result_reports x
+    WHERE x.program_block_leaderboard_result_id = r.id AND x.resolved_at IS NULL
+  )
+`
+
+type GetLeaderboardReportedNoticeParams struct {
+	LeaderboardID   pgtype.UUID `json:"leaderboard_id"`
+	AthleteUserID   pgtype.UUID `json:"athlete_user_id"`
+	RecipientUserID pgtype.UUID `json:"recipient_user_id"`
+}
+
+type GetLeaderboardReportedNoticeRow struct {
+	Title       string `json:"title"`
+	DisplayName string `json:"display_name"`
+}
+
+// No row when the athlete's result on the leaderboard has no open report or the program is
+// no longer the recipient's. By athlete, not by result: the row may wait while the result
+// is entered again. The name is the reported athlete's.
+func (q *Queries) GetLeaderboardReportedNotice(ctx context.Context, arg GetLeaderboardReportedNoticeParams) (GetLeaderboardReportedNoticeRow, error) {
+	row := q.db.QueryRow(ctx, getLeaderboardReportedNotice, arg.LeaderboardID, arg.AthleteUserID, arg.RecipientUserID)
+	var i GetLeaderboardReportedNoticeRow
+	err := row.Scan(&i.Title, &i.DisplayName)
+	return i, err
+}
+
 const getNotificationSettings = `-- name: GetNotificationSettings :one
 SELECT trainer_replies, program_updates, leaderboard_new, leaderboard_overtaken, leaderboard_reactions
 FROM mentorix.user_notification_settings
@@ -420,6 +457,54 @@ func (q *Queries) InsertLeaderboardOvertakenNotifications(ctx context.Context, a
 	return err
 }
 
+const insertLeaderboardReportedNotification = `-- name: InsertLeaderboardReportedNotification :exec
+WITH latest AS (
+  SELECT o.id
+  FROM mentorix.notification_outbox o
+  WHERE o.user_id = $1
+    AND o.event_type = 'leaderboard_reported'
+    AND o.payload->>'leaderboard_id' = $3::uuid::text
+    AND o.payload->>'athlete_user_id' = $4::uuid::text
+    AND (o.status = 'pending' OR COALESCE(o.sent_at, o.created_at) > now() - interval '24 hours')
+  ORDER BY (o.status IN ('sent', 'failed')) DESC, (o.status = 'pending') DESC, o.created_at DESC
+  LIMIT 1
+), updated AS (
+  UPDATE mentorix.notification_outbox o
+  SET payload = $2::jsonb,
+      status = 'pending',
+      attempts = CASE WHEN o.status = 'skipped' THEN 0 ELSE o.attempts END,
+      next_attempt_at = CASE WHEN o.status = 'skipped' THEN now() ELSE o.next_attempt_at END,
+      last_error = CASE WHEN o.status = 'skipped' THEN '' ELSE o.last_error END,
+      created_at = CASE WHEN o.status = 'skipped' THEN now() ELSE o.created_at END
+  FROM latest
+  WHERE o.id = latest.id
+    AND o.status IN ('pending', 'skipped')
+)
+INSERT INTO mentorix.notification_outbox (user_id, event_type, payload)
+SELECT $1::uuid, 'leaderboard_reported', $2::jsonb
+WHERE NOT EXISTS (SELECT 1 FROM latest)
+`
+
+type InsertLeaderboardReportedNotificationParams struct {
+	UserID        pgtype.UUID `json:"user_id"`
+	Payload       []byte      `json:"payload"`
+	LeaderboardID pgtype.UUID `json:"leaderboard_id"`
+	AthleteUserID pgtype.UUID `json:"athlete_user_id"`
+}
+
+// One row for a trainer, a leaderboard and a reported athlete in 24 hours, on the rules of
+// the overtaken one. The new payload also keeps a worker from ending a row it had read as
+// having nothing to report: see FinishNotification.
+func (q *Queries) InsertLeaderboardReportedNotification(ctx context.Context, arg InsertLeaderboardReportedNotificationParams) error {
+	_, err := q.db.Exec(ctx, insertLeaderboardReportedNotification,
+		arg.UserID,
+		arg.Payload,
+		arg.LeaderboardID,
+		arg.AthleteUserID,
+	)
+	return err
+}
+
 const insertNotification = `-- name: InsertNotification :exec
 
 INSERT INTO mentorix.notification_outbox (user_id, event_type, payload, dedupe_key, next_attempt_at)
@@ -463,6 +548,11 @@ WHERE x.program_block_leaderboard_result_id = $1
   AND x.removed_at IS NULL
   AND x.created_at >= $2::timestamptz
   AND x.created_at < $3::timestamptz
+  AND NOT EXISTS (
+    SELECT 1 FROM mentorix.program_block_leaderboard_hidden_clients h
+    WHERE h.program_block_leaderboard_id = r.program_block_leaderboard_id
+      AND h.client_user_id = r.client_user_id
+  )
 ORDER BY (p.client_user_id IS NULL), (btrim(u.display_name) = ''), x.created_at, x.id
 `
 
@@ -475,6 +565,7 @@ type ListLeaderboardNoticeReactorsParams struct {
 // One row per reaction created from since up to, not including, until and not removed:
 // the earliest first, those without a name last. An athlete who no longer takes part
 // comes after everyone and without a name. A deleted account takes its reactions with it.
+// A hidden result has none to tell of.
 func (q *Queries) ListLeaderboardNoticeReactors(ctx context.Context, arg ListLeaderboardNoticeReactorsParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listLeaderboardNoticeReactors, arg.ResultID, arg.Since, arg.Until)
 	if err != nil {
@@ -501,13 +592,16 @@ FROM (
   SELECT
     p.client_user_id,
     u.display_name,
-    (r.id IS NOT NULL)::boolean AS has_result,
-    (RANK() OVER (PARTITION BY (r.id IS NULL) ORDER BY r.rank_value))::int AS place
+    (r.id IS NOT NULL AND h.id IS NULL)::boolean AS has_result,
+    (RANK() OVER (PARTITION BY (r.id IS NULL), (h.id IS NULL) ORDER BY r.rank_value))::int AS place
   FROM mentorix.program_block_leaderboard_participants p
   JOIN mentorix.users u ON u.id = p.client_user_id
   LEFT JOIN mentorix.program_block_leaderboard_results r
     ON r.program_block_leaderboard_id = p.program_block_leaderboard_id
     AND r.client_user_id = p.client_user_id
+  LEFT JOIN mentorix.program_block_leaderboard_hidden_clients h
+    ON h.program_block_leaderboard_id = p.program_block_leaderboard_id
+    AND h.client_user_id = p.client_user_id
   WHERE p.program_block_leaderboard_id = $1
 ) s
 WHERE s.client_user_id = ANY($2::uuid[])
@@ -526,7 +620,8 @@ type ListLeaderboardNoticeStandingsRow struct {
 }
 
 // The participants among the users, with the place the ranking gives them: the same
-// participants and the same order as ListLeaderboardStandings.
+// participants and the same order as ListLeaderboardStandings. A hidden result counts as
+// none and takes no place.
 func (q *Queries) ListLeaderboardNoticeStandings(ctx context.Context, arg ListLeaderboardNoticeStandingsParams) ([]ListLeaderboardNoticeStandingsRow, error) {
 	rows, err := q.db.Query(ctx, listLeaderboardNoticeStandings, arg.LeaderboardID, arg.UserIds)
 	if err != nil {

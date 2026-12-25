@@ -63,6 +63,8 @@ const (
 	CodeInvalidScore            = "invalid_score"
 	CodeLeaderboardLocked       = "leaderboard_locked"
 	CodeCannotReactOwnResult    = "cannot_react_own_result"
+	CodeCannotReportOwnResult   = "cannot_report_own_result"
+	CodeReportAlreadyResolved   = "report_already_resolved"
 
 	CodeAccountDeletionUnavailable    = "account_deletion_unavailable"
 	CodeAppleAuthorizationRequired    = "apple_authorization_required"

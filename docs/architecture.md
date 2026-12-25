@@ -18,7 +18,7 @@
 | iOS push | APNs HTTP/2 API called directly by `internal/apns`; provider token signed with golang-jwt ([features/push-devices.md](features/push-devices.md)) |
 | Logs | `log/slog`, request ID |
 
-Migrations: version **43**, checked by `./scripts/migrate-check.sh`.
+Migrations: version **44**, checked by `./scripts/migrate-check.sh`.
 
 ## Layout
 

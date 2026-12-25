@@ -90,6 +90,17 @@ func schemaBindings() []schemaBinding {
 		{name: "TrainerLeaderboardEntry", typ: reflect.TypeOf(leaderboard.TrainerEntry{})},
 		{name: "TrainerLeaderboardAthlete", typ: reflect.TypeOf(leaderboard.Athlete{})},
 		{name: "TrainerLeaderboard", typ: reflect.TypeOf(leaderboard.TrainerRanking{})},
+		{name: "LeaderboardHideRequest", typ: reflect.TypeOf(leaderboard.HideRequest{})},
+		{name: "LeaderboardReportRequest", typ: reflect.TypeOf(leaderboard.ReportRequest{})},
+		{name: "LeaderboardReport", typ: reflect.TypeOf(leaderboard.OwnReport{})},
+		{name: "LeaderboardPerson", typ: reflect.TypeOf(leaderboard.Person{})},
+		{name: "TrainerLeaderboardReport", typ: reflect.TypeOf(leaderboard.TrainerReport{})},
+		{name: "AdminLeaderboardReportList", typ: reflect.TypeOf(leaderboard.AdminReportList{})},
+		{name: "AdminLeaderboardReport", typ: reflect.TypeOf(leaderboard.AdminReport{})},
+		{name: "AdminLeaderboardReportResult", typ: reflect.TypeOf(leaderboard.AdminReportResult{})},
+		{name: "AdminLeaderboardReportBoard", typ: reflect.TypeOf(leaderboard.AdminReportLeaderboard{})},
+		{name: "AdminLeaderboardReportProgram", typ: reflect.TypeOf(leaderboard.AdminReportProgram{})},
+		{name: "AdminLeaderboardReportResolveRequest", typ: reflect.TypeOf(leaderboard.AdminResolveRequest{})},
 		{name: "ProgramBlockLeaderboard", typ: reflect.TypeOf(program.BlockLeaderboard{})},
 		{name: "ProgramBlockLeaderboardSet", typ: reflect.TypeOf(program.BlockLeaderboardSetRequest{})},
 		{name: "ProgramBlockExerciseExtract", typ: reflect.TypeOf(program.BlockExerciseExtractRequest{})},
@@ -258,6 +269,13 @@ func enumBindings() []enumBinding {
 		}},
 		{name: "LeaderboardMyStatus", values: []string{
 			string(leaderboard.MyStatusNotSubmitted), string(leaderboard.MyStatusSubmitted), string(leaderboard.MyStatusHidden),
+		}},
+		{name: "LeaderboardReportReason", values: []string{
+			string(leaderboard.ReportReasonInappropriateName), string(leaderboard.ReportReasonInappropriateAvatar),
+			string(leaderboard.ReportReasonFakeResult), string(leaderboard.ReportReasonOther),
+		}},
+		{name: "AdminLeaderboardReportAction", values: []string{
+			string(leaderboard.ActionDismiss), string(leaderboard.ActionHideResult), string(leaderboard.ActionRemoveAvatar),
 		}},
 		{name: "ProgramStatus", values: []string{
 			string(program.StatusDraft), string(program.StatusPublished), string(program.StatusArchived),

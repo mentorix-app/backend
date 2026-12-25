@@ -9,6 +9,7 @@ Lists only **implemented** features, aligned with code. Plans are added as work 
 | Exercise blocks in a program day (single / groups, merge, move, copy, duplicate, format settings) | [features/program-blocks.md](features/program-blocks.md) |
 | Per-client block visibility (`block_key`, client list on block) | [features/program-block-visibility.md](features/program-block-visibility.md) |
 | Leaderboard on a program block (Arena): trainer switches it on, athletes enter one result, see the ranking and put fires (`/client/leaderboards`, `/client/leaderboard-results/{result_id}/reaction`, `/trainer/programs/{program_id}/leaderboards`) | [features/leaderboards.md](features/leaderboards.md) |
+| Arena moderation: trainer hides a result, athletes report results, trainer and admin close reports (`/trainer/leaderboard-results/{result_id}/hide`, `/client/leaderboard-results/{result_id}/reports`, `/admin/leaderboard-reports`) | [features/leaderboard-moderation.md](features/leaderboard-moderation.md) |
 | Trainer notes in a program day (`note` block; a day without exercises is a rest day in the bot, the app and analytics) | [features/program-blocks.md](features/program-blocks.md) |
 | Infrastructure (health, config, slog, CORS, proxy) | [features/health.md](features/health.md), [architecture.md](architecture.md) |
 | Public app config (`GET /app/config`: minimum app versions and feature flags from env, no database) | [features/app-config.md](features/app-config.md) |
@@ -17,14 +18,14 @@ Lists only **implemented** features, aligned with code. Plans are added as work 
 | Become a trainer (`POST /auth/me/trainer`: trainer role next to `client`, accepted terms version and time) | [features/auth.md](features/auth.md) |
 | Telegram link for app clients (`/start link` code in the bot, `POST /auth/telegram/link`, `telegram_linked` in `/auth/me`) | [features/auth.md](features/auth.md) |
 | Account deletion in the app (`DELETE /auth/me`; a client, or a trainer without business data; admins and trainers with data refused; an Apple sign-in is revoked at Apple before the delete) | [features/account-deletion.md](features/account-deletion.md) |
-| Admin (separate role from trainer; global exercises, plans, view-only) | [features/admin.md](features/admin.md) |
+| Admin (separate role from trainer; global exercises, plans, Arena report queue, view-only otherwise) | [features/admin.md](features/admin.md) |
 | Trainer plans (free/advance/elite, quotas, read-only, admin grant, `/plans`, subscription in `/auth/me`) | [features/subscriptions.md](features/subscriptions.md) |
 | Exercises (global + trainer, scope, quota, soft delete) | [features/exercises.md](features/exercises.md) |
 | Programs (CRUD, publish, discard-unpublished, versions, assignments, sync) | [features/programs.md](features/programs.md) |
 | Program assignment to client | [features/trainer-clients.md](features/trainer-clients.md) |
 | Trainer-to-client invites (Telegram deep link; the app accepts the same invite with `POST /client/invites/accept` and lists its trainers with `GET /client/trainers`) | [features/trainer-invites.md](features/trainer-invites.md) |
 | Telegram bot: /start, accept, menu, program, mark workouts, push (phases 1 to 5) | [features/telegram-bot.md](features/telegram-bot.md), [features/workout-completions.md](features/workout-completions.md) |
-| Notifications: outbox written with each change, background sender with retries and expiry, client settings per category (`GET`/`PUT /client/notification-settings`), Arena notices (new leaderboard, overtaken, fires) | [features/notifications.md](features/notifications.md), [features/leaderboard-notifications.md](features/leaderboard-notifications.md) |
+| Notifications: outbox written with each change, background sender with retries and expiry, client settings per category (`GET`/`PUT /client/notification-settings`), Arena notices (new leaderboard, overtaken, fires), the trainer's report message (Telegram) | [features/notifications.md](features/notifications.md), [features/leaderboard-notifications.md](features/leaderboard-notifications.md) |
 | iOS push: device registration (`PUT`/`DELETE /client/push-devices/{installation_id}`), APNs sender with Telegram as the fallback | [features/push-devices.md](features/push-devices.md), [features/notifications.md](features/notifications.md) |
 | Mark program days (day_key, cycle, completion log) | [features/workout-completions.md](features/workout-completions.md) |
 | Trainer analytics (client: progress/activity/feed; programs: aggregates, drop-off, week matrix) | [features/trainer-analytics.md](features/trainer-analytics.md) |
@@ -42,5 +43,5 @@ Lists only **implemented** features, aligned with code. Plans are added as work 
 | Render stage (Blueprint) | [environments.md](environments.md), [`render.yaml`](../render.yaml) |
 | Garbage cleanup (one-row assignments, auto version purge, orphaned block visibility rules and leaderboards, invites, stale Redis, janitor) | [features/garbage-cleanup.md](features/garbage-cleanup.md) |
 
-_Migrations: version 43 (`./scripts/migrate-check.sh`)._
+_Migrations: version 44 (`./scripts/migrate-check.sh`)._
 

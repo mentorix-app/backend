@@ -35,6 +35,39 @@ func (q *Queries) BlocksHaveEnabledLeaderboard(ctx context.Context, arg BlocksHa
 	return exists, err
 }
 
+const closeLeaderboardReport = `-- name: CloseLeaderboardReport :exec
+UPDATE mentorix.program_block_leaderboard_result_reports
+SET resolved_at = clock_timestamp(), resolved_by = $1
+WHERE id = $2 AND resolved_at IS NULL
+`
+
+type CloseLeaderboardReportParams struct {
+	ResolvedBy pgtype.UUID `json:"resolved_by"`
+	ID         pgtype.UUID `json:"id"`
+}
+
+// A closed report keeps its time and who closed it.
+func (q *Queries) CloseLeaderboardReport(ctx context.Context, arg CloseLeaderboardReportParams) error {
+	_, err := q.db.Exec(ctx, closeLeaderboardReport, arg.ResolvedBy, arg.ID)
+	return err
+}
+
+const closeLeaderboardResultReports = `-- name: CloseLeaderboardResultReports :exec
+UPDATE mentorix.program_block_leaderboard_result_reports
+SET resolved_at = clock_timestamp(), resolved_by = $1
+WHERE program_block_leaderboard_result_id = $2 AND resolved_at IS NULL
+`
+
+type CloseLeaderboardResultReportsParams struct {
+	ResolvedBy pgtype.UUID `json:"resolved_by"`
+	ResultID   pgtype.UUID `json:"result_id"`
+}
+
+func (q *Queries) CloseLeaderboardResultReports(ctx context.Context, arg CloseLeaderboardResultReportsParams) error {
+	_, err := q.db.Exec(ctx, closeLeaderboardResultReports, arg.ResolvedBy, arg.ResultID)
+	return err
+}
+
 const copyProgramBlockLeaderboard = `-- name: CopyProgramBlockLeaderboard :exec
 INSERT INTO mentorix.program_block_leaderboards (program_id, block_key, title, score_type, created_by, modified_by)
 SELECT src.program_id, $1::uuid, src.title, src.score_type,
@@ -93,6 +126,23 @@ WHERE l.id = $1
 // not counted: a newer version would not show it to them either.
 func (q *Queries) CountLeaderboardOutdatedAssignments(ctx context.Context, id pgtype.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countLeaderboardOutdatedAssignments, id)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countOpenLeaderboardReports = `-- name: CountOpenLeaderboardReports :one
+SELECT count(*)
+FROM mentorix.program_block_leaderboard_result_reports x
+JOIN mentorix.program_block_leaderboard_results r ON r.id = x.program_block_leaderboard_result_id
+JOIN mentorix.program_block_leaderboards l ON l.id = r.program_block_leaderboard_id
+JOIN mentorix.programs p ON p.id = l.program_id
+WHERE x.resolved_at IS NULL AND p.deleted_at IS NULL
+`
+
+// The admin queue: the same rows as ListOpenLeaderboardReports.
+func (q *Queries) CountOpenLeaderboardReports(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countOpenLeaderboardReports)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -324,16 +374,48 @@ func (q *Queries) GetLeaderboardReactionState(ctx context.Context, arg GetLeader
 	return i, err
 }
 
+const getLeaderboardReportTarget = `-- name: GetLeaderboardReportTarget :one
+SELECT r.id AS result_id, r.program_block_leaderboard_id, r.client_user_id
+FROM mentorix.program_block_leaderboard_result_reports x
+JOIN mentorix.program_block_leaderboard_results r ON r.id = x.program_block_leaderboard_result_id
+JOIN mentorix.program_block_leaderboards l ON l.id = r.program_block_leaderboard_id
+JOIN mentorix.programs p ON p.id = l.program_id
+WHERE x.id = $1 AND p.deleted_at IS NULL
+  AND ($2::uuid IS NULL OR p.created_by = $2::uuid)
+`
+
+type GetLeaderboardReportTargetParams struct {
+	ReportID      pgtype.UUID `json:"report_id"`
+	TrainerUserID pgtype.UUID `json:"trainer_user_id"`
+}
+
+type GetLeaderboardReportTargetRow struct {
+	ResultID                  pgtype.UUID `json:"result_id"`
+	ProgramBlockLeaderboardID pgtype.UUID `json:"program_block_leaderboard_id"`
+	ClientUserID              pgtype.UUID `json:"client_user_id"`
+}
+
+// A report in a program that is not deleted; with trainer_user_id, only in that trainer's.
+func (q *Queries) GetLeaderboardReportTarget(ctx context.Context, arg GetLeaderboardReportTargetParams) (GetLeaderboardReportTargetRow, error) {
+	row := q.db.QueryRow(ctx, getLeaderboardReportTarget, arg.ReportID, arg.TrainerUserID)
+	var i GetLeaderboardReportTargetRow
+	err := row.Scan(&i.ResultID, &i.ProgramBlockLeaderboardID, &i.ClientUserID)
+	return i, err
+}
+
 const getLeaderboardResultOwner = `-- name: GetLeaderboardResultOwner :one
 
-SELECT program_block_leaderboard_id, client_user_id
-FROM mentorix.program_block_leaderboard_results
-WHERE id = $1
+SELECT r.program_block_leaderboard_id, r.client_user_id, (h.id IS NOT NULL)::boolean AS hidden
+FROM mentorix.program_block_leaderboard_results r
+LEFT JOIN mentorix.program_block_leaderboard_hidden_clients h
+  ON h.program_block_leaderboard_id = r.program_block_leaderboard_id AND h.client_user_id = r.client_user_id
+WHERE r.id = $1
 `
 
 type GetLeaderboardResultOwnerRow struct {
 	ProgramBlockLeaderboardID pgtype.UUID `json:"program_block_leaderboard_id"`
 	ClientUserID              pgtype.UUID `json:"client_user_id"`
+	Hidden                    bool        `json:"hidden"`
 }
 
 // Reactions. The transaction locks the two user rows (key share, in id order), then the
@@ -341,6 +423,89 @@ type GetLeaderboardResultOwnerRow struct {
 func (q *Queries) GetLeaderboardResultOwner(ctx context.Context, id pgtype.UUID) (GetLeaderboardResultOwnerRow, error) {
 	row := q.db.QueryRow(ctx, getLeaderboardResultOwner, id)
 	var i GetLeaderboardResultOwnerRow
+	err := row.Scan(&i.ProgramBlockLeaderboardID, &i.ClientUserID, &i.Hidden)
+	return i, err
+}
+
+const getLeaderboardResultTrainer = `-- name: GetLeaderboardResultTrainer :one
+
+SELECT p.created_by
+FROM mentorix.program_block_leaderboard_results r
+JOIN mentorix.program_block_leaderboards l ON l.id = r.program_block_leaderboard_id
+JOIN mentorix.programs p ON p.id = l.program_id
+WHERE r.id = $1
+`
+
+// Reports. A report's transaction locks the reporter's and the trainer's user rows (key
+// share, in id order), then the result. Resolving one locks the actor's and the reported
+// athlete's rows, then the leaderboard when it hides, then the result, then the report.
+func (q *Queries) GetLeaderboardResultTrainer(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, getLeaderboardResultTrainer, id)
+	var created_by pgtype.UUID
+	err := row.Scan(&created_by)
+	return created_by, err
+}
+
+const getOpenLeaderboardReport = `-- name: GetOpenLeaderboardReport :one
+SELECT id, reason, comment, created_at
+FROM mentorix.program_block_leaderboard_result_reports
+WHERE program_block_leaderboard_result_id = $1
+  AND reporter_user_id = $2
+  AND resolved_at IS NULL
+`
+
+type GetOpenLeaderboardReportParams struct {
+	ResultID       pgtype.UUID `json:"result_id"`
+	ReporterUserID pgtype.UUID `json:"reporter_user_id"`
+}
+
+type GetOpenLeaderboardReportRow struct {
+	ID        pgtype.UUID `json:"id"`
+	Reason    string      `json:"reason"`
+	Comment   string      `json:"comment"`
+	CreatedAt time.Time   `json:"created_at"`
+}
+
+func (q *Queries) GetOpenLeaderboardReport(ctx context.Context, arg GetOpenLeaderboardReportParams) (GetOpenLeaderboardReportRow, error) {
+	row := q.db.QueryRow(ctx, getOpenLeaderboardReport, arg.ResultID, arg.ReporterUserID)
+	var i GetOpenLeaderboardReportRow
+	err := row.Scan(
+		&i.ID,
+		&i.Reason,
+		&i.Comment,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getTrainerLeaderboardResult = `-- name: GetTrainerLeaderboardResult :one
+
+SELECT r.program_block_leaderboard_id, r.client_user_id
+FROM mentorix.program_block_leaderboard_results r
+JOIN mentorix.program_block_leaderboards l ON l.id = r.program_block_leaderboard_id
+JOIN mentorix.programs p ON p.id = l.program_id
+WHERE r.id = $1 AND p.created_by = $2 AND p.deleted_at IS NULL
+`
+
+type GetTrainerLeaderboardResultParams struct {
+	ResultID      pgtype.UUID `json:"result_id"`
+	TrainerUserID pgtype.UUID `json:"trainer_user_id"`
+}
+
+type GetTrainerLeaderboardResultRow struct {
+	ProgramBlockLeaderboardID pgtype.UUID `json:"program_block_leaderboard_id"`
+	ClientUserID              pgtype.UUID `json:"client_user_id"`
+}
+
+// Hiding. The transaction locks the trainer's and the athlete's user rows (key share, in id
+// order), then the leaderboard, then the result. The athlete's row comes before the result:
+// the hide's foreign key needs it, and an account deletion holds it while it takes the
+// result.
+// A result in a program of the trainer's own that is not deleted, also on a leaderboard
+// that is off and of an athlete who no longer takes part.
+func (q *Queries) GetTrainerLeaderboardResult(ctx context.Context, arg GetTrainerLeaderboardResultParams) (GetTrainerLeaderboardResultRow, error) {
+	row := q.db.QueryRow(ctx, getTrainerLeaderboardResult, arg.ResultID, arg.TrainerUserID)
+	var i GetTrainerLeaderboardResultRow
 	err := row.Scan(&i.ProgramBlockLeaderboardID, &i.ClientUserID)
 	return i, err
 }
@@ -364,6 +529,73 @@ func (q *Queries) HasLeaderboardResult(ctx context.Context, arg HasLeaderboardRe
 	return exists, err
 }
 
+const hasOpenLeaderboardResultReport = `-- name: HasOpenLeaderboardResultReport :one
+SELECT EXISTS (
+  SELECT 1 FROM mentorix.program_block_leaderboard_result_reports
+  WHERE program_block_leaderboard_result_id = $1 AND resolved_at IS NULL
+)
+`
+
+func (q *Queries) HasOpenLeaderboardResultReport(ctx context.Context, programBlockLeaderboardResultID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOpenLeaderboardResultReport, programBlockLeaderboardResultID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hideLeaderboardClient = `-- name: HideLeaderboardClient :exec
+INSERT INTO mentorix.program_block_leaderboard_hidden_clients (
+  program_block_leaderboard_id, client_user_id, hidden_at, hidden_by, reason
+) VALUES (
+  $1, $2, clock_timestamp(), $3,
+  $4
+)
+ON CONFLICT (program_block_leaderboard_id, client_user_id) DO UPDATE SET
+  hidden_at = EXCLUDED.hidden_at,
+  hidden_by = EXCLUDED.hidden_by,
+  reason = EXCLUDED.reason,
+  edited_after_hidden = false
+`
+
+type HideLeaderboardClientParams struct {
+	LeaderboardID pgtype.UUID `json:"leaderboard_id"`
+	ClientUserID  pgtype.UUID `json:"client_user_id"`
+	HiddenBy      pgtype.UUID `json:"hidden_by"`
+	Reason        string      `json:"reason"`
+}
+
+// Hiding again replaces the reason and the time. The database clock dates it, after the locks.
+func (q *Queries) HideLeaderboardClient(ctx context.Context, arg HideLeaderboardClientParams) error {
+	_, err := q.db.Exec(ctx, hideLeaderboardClient,
+		arg.LeaderboardID,
+		arg.ClientUserID,
+		arg.HiddenBy,
+		arg.Reason,
+	)
+	return err
+}
+
+const hideLeaderboardClientIfVisible = `-- name: HideLeaderboardClientIfVisible :exec
+INSERT INTO mentorix.program_block_leaderboard_hidden_clients (
+  program_block_leaderboard_id, client_user_id, hidden_at, hidden_by, reason
+) VALUES (
+  $1, $2, clock_timestamp(), $3, ''
+)
+ON CONFLICT (program_block_leaderboard_id, client_user_id) DO NOTHING
+`
+
+type HideLeaderboardClientIfVisibleParams struct {
+	LeaderboardID pgtype.UUID `json:"leaderboard_id"`
+	ClientUserID  pgtype.UUID `json:"client_user_id"`
+	HiddenBy      pgtype.UUID `json:"hidden_by"`
+}
+
+// The admin's hide without a reason: a hide that is already there stays as it is.
+func (q *Queries) HideLeaderboardClientIfVisible(ctx context.Context, arg HideLeaderboardClientIfVisibleParams) error {
+	_, err := q.db.Exec(ctx, hideLeaderboardClientIfVisible, arg.LeaderboardID, arg.ClientUserID, arg.HiddenBy)
+	return err
+}
+
 const insertLeaderboardReaction = `-- name: InsertLeaderboardReaction :execrows
 INSERT INTO mentorix.program_block_leaderboard_result_reactions (
   program_block_leaderboard_result_id, user_id, created_at
@@ -383,6 +615,47 @@ func (q *Queries) InsertLeaderboardReaction(ctx context.Context, arg InsertLeade
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const insertLeaderboardReport = `-- name: InsertLeaderboardReport :one
+INSERT INTO mentorix.program_block_leaderboard_result_reports (
+  program_block_leaderboard_result_id, reporter_user_id, reason, comment, created_at
+) VALUES (
+  $1, $2, $3, $4, clock_timestamp()
+)
+RETURNING id, reason, comment, created_at
+`
+
+type InsertLeaderboardReportParams struct {
+	ResultID       pgtype.UUID `json:"result_id"`
+	ReporterUserID pgtype.UUID `json:"reporter_user_id"`
+	Reason         string      `json:"reason"`
+	Comment        string      `json:"comment"`
+}
+
+type InsertLeaderboardReportRow struct {
+	ID        pgtype.UUID `json:"id"`
+	Reason    string      `json:"reason"`
+	Comment   string      `json:"comment"`
+	CreatedAt time.Time   `json:"created_at"`
+}
+
+// Dated by the database clock after the lock: the queues are ordered by it.
+func (q *Queries) InsertLeaderboardReport(ctx context.Context, arg InsertLeaderboardReportParams) (InsertLeaderboardReportRow, error) {
+	row := q.db.QueryRow(ctx, insertLeaderboardReport,
+		arg.ResultID,
+		arg.ReporterUserID,
+		arg.Reason,
+		arg.Comment,
+	)
+	var i InsertLeaderboardReportRow
+	err := row.Scan(
+		&i.ID,
+		&i.Reason,
+		&i.Comment,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const insertProgramBlockLeaderboard = `-- name: InsertProgramBlockLeaderboard :one
@@ -597,11 +870,16 @@ SELECT
   r.modified_at,
   rv.version_number,
   (SELECT count(*) FROM mentorix.program_block_leaderboard_result_reactions x
-   WHERE x.program_block_leaderboard_result_id = r.id AND x.removed_at IS NULL)::int AS reactions_count
+   WHERE x.program_block_leaderboard_result_id = r.id AND x.removed_at IS NULL)::int AS reactions_count,
+  h.hidden_at,
+  h.reason AS hidden_reason,
+  h.edited_after_hidden
 FROM mentorix.program_block_leaderboard_results r
 JOIN mentorix.users u ON u.id = r.client_user_id
 LEFT JOIN mentorix.user_avatars ua ON ua.user_id = u.id
 LEFT JOIN mentorix.program_versions rv ON rv.id = r.program_version_id
+LEFT JOIN mentorix.program_block_leaderboard_hidden_clients h
+  ON h.program_block_leaderboard_id = r.program_block_leaderboard_id AND h.client_user_id = r.client_user_id
 WHERE r.program_block_leaderboard_id = $1
   AND NOT (r.client_user_id = ANY($2::uuid[]))
 ORDER BY r.rank_value, r.created_at, r.id
@@ -613,23 +891,26 @@ type ListFormerLeaderboardResultsParams struct {
 }
 
 type ListFormerLeaderboardResultsRow struct {
-	ClientUserID   pgtype.UUID    `json:"client_user_id"`
-	DisplayName    string         `json:"display_name"`
-	AvatarFilePath string         `json:"avatar_file_path"`
-	AvatarEtag     string         `json:"avatar_etag"`
-	ResultID       pgtype.UUID    `json:"result_id"`
-	TimeSec        *int32         `json:"time_sec"`
-	IsCapped       bool           `json:"is_capped"`
-	Rounds         *int32         `json:"rounds"`
-	Reps           *int32         `json:"reps"`
-	LoadKg         pgtype.Numeric `json:"load_kg"`
-	DistanceM      *int32         `json:"distance_m"`
-	Calories       *int32         `json:"calories"`
-	Note           string         `json:"note"`
-	SubmittedAt    time.Time      `json:"submitted_at"`
-	ModifiedAt     time.Time      `json:"modified_at"`
-	VersionNumber  *int32         `json:"version_number"`
-	ReactionsCount int32          `json:"reactions_count"`
+	ClientUserID      pgtype.UUID        `json:"client_user_id"`
+	DisplayName       string             `json:"display_name"`
+	AvatarFilePath    string             `json:"avatar_file_path"`
+	AvatarEtag        string             `json:"avatar_etag"`
+	ResultID          pgtype.UUID        `json:"result_id"`
+	TimeSec           *int32             `json:"time_sec"`
+	IsCapped          bool               `json:"is_capped"`
+	Rounds            *int32             `json:"rounds"`
+	Reps              *int32             `json:"reps"`
+	LoadKg            pgtype.Numeric     `json:"load_kg"`
+	DistanceM         *int32             `json:"distance_m"`
+	Calories          *int32             `json:"calories"`
+	Note              string             `json:"note"`
+	SubmittedAt       time.Time          `json:"submitted_at"`
+	ModifiedAt        time.Time          `json:"modified_at"`
+	VersionNumber     *int32             `json:"version_number"`
+	ReactionsCount    int32              `json:"reactions_count"`
+	HiddenAt          pgtype.Timestamptz `json:"hidden_at"`
+	HiddenReason      *string            `json:"hidden_reason"`
+	EditedAfterHidden *bool              `json:"edited_after_hidden"`
 }
 
 // Results of athletes who are not among the participants the caller has read.
@@ -660,6 +941,9 @@ func (q *Queries) ListFormerLeaderboardResults(ctx context.Context, arg ListForm
 			&i.ModifiedAt,
 			&i.VersionNumber,
 			&i.ReactionsCount,
+			&i.HiddenAt,
+			&i.HiddenReason,
+			&i.EditedAfterHidden,
 		); err != nil {
 			return nil, err
 		}
@@ -803,8 +1087,11 @@ SELECT
     WHERE x.program_block_leaderboard_result_id = r.id AND x.user_id = $1::uuid
       AND x.removed_at IS NULL
   ) AS reacted_by_me,
+  h.hidden_at,
+  h.reason AS hidden_reason,
+  h.edited_after_hidden,
   (RANK() OVER (
-    PARTITION BY p.program_block_leaderboard_id, (r.id IS NULL)
+    PARTITION BY p.program_block_leaderboard_id, (r.id IS NULL), (h.id IS NULL)
     ORDER BY r.rank_value
   ))::int AS place
 FROM mentorix.program_block_leaderboard_participants p
@@ -814,8 +1101,11 @@ LEFT JOIN mentorix.program_block_leaderboard_results r
   ON r.program_block_leaderboard_id = p.program_block_leaderboard_id
   AND r.client_user_id = p.client_user_id
 LEFT JOIN mentorix.program_versions rv ON rv.id = r.program_version_id
+LEFT JOIN mentorix.program_block_leaderboard_hidden_clients h
+  ON h.program_block_leaderboard_id = p.program_block_leaderboard_id
+  AND h.client_user_id = p.client_user_id
 WHERE p.program_block_leaderboard_id = ANY($2::uuid[])
-ORDER BY p.program_block_leaderboard_id, (r.id IS NULL), r.rank_value, r.created_at, r.id, u.display_name, u.id
+ORDER BY p.program_block_leaderboard_id, (r.id IS NULL), (r.id IS NOT NULL AND h.id IS NOT NULL), r.rank_value, r.created_at, r.id, u.display_name, u.id
 `
 
 type ListLeaderboardStandingsParams struct {
@@ -824,30 +1114,35 @@ type ListLeaderboardStandingsParams struct {
 }
 
 type ListLeaderboardStandingsRow struct {
-	LeaderboardID  pgtype.UUID        `json:"leaderboard_id"`
-	ClientUserID   pgtype.UUID        `json:"client_user_id"`
-	DisplayName    string             `json:"display_name"`
-	AvatarFilePath string             `json:"avatar_file_path"`
-	AvatarEtag     string             `json:"avatar_etag"`
-	ResultID       pgtype.UUID        `json:"result_id"`
-	TimeSec        *int32             `json:"time_sec"`
-	IsCapped       *bool              `json:"is_capped"`
-	Rounds         *int32             `json:"rounds"`
-	Reps           *int32             `json:"reps"`
-	LoadKg         pgtype.Numeric     `json:"load_kg"`
-	DistanceM      *int32             `json:"distance_m"`
-	Calories       *int32             `json:"calories"`
-	Note           *string            `json:"note"`
-	SubmittedAt    pgtype.Timestamptz `json:"submitted_at"`
-	ModifiedAt     pgtype.Timestamptz `json:"modified_at"`
-	VersionNumber  *int32             `json:"version_number"`
-	ReactionsCount int32              `json:"reactions_count"`
-	ReactedByMe    bool               `json:"reacted_by_me"`
-	Place          int32              `json:"place"`
+	LeaderboardID     pgtype.UUID        `json:"leaderboard_id"`
+	ClientUserID      pgtype.UUID        `json:"client_user_id"`
+	DisplayName       string             `json:"display_name"`
+	AvatarFilePath    string             `json:"avatar_file_path"`
+	AvatarEtag        string             `json:"avatar_etag"`
+	ResultID          pgtype.UUID        `json:"result_id"`
+	TimeSec           *int32             `json:"time_sec"`
+	IsCapped          *bool              `json:"is_capped"`
+	Rounds            *int32             `json:"rounds"`
+	Reps              *int32             `json:"reps"`
+	LoadKg            pgtype.Numeric     `json:"load_kg"`
+	DistanceM         *int32             `json:"distance_m"`
+	Calories          *int32             `json:"calories"`
+	Note              *string            `json:"note"`
+	SubmittedAt       pgtype.Timestamptz `json:"submitted_at"`
+	ModifiedAt        pgtype.Timestamptz `json:"modified_at"`
+	VersionNumber     *int32             `json:"version_number"`
+	ReactionsCount    int32              `json:"reactions_count"`
+	ReactedByMe       bool               `json:"reacted_by_me"`
+	HiddenAt          pgtype.Timestamptz `json:"hidden_at"`
+	HiddenReason      *string            `json:"hidden_reason"`
+	EditedAfterHidden *bool              `json:"edited_after_hidden"`
+	Place             int32              `json:"place"`
 }
 
 // Every participant of the leaderboards, with the result when there is one. Ranked rows
-// come first in ranking order: equal results share a place, the earlier first.
+// come first in ranking order: equal results share a place, the earlier first. A hidden
+// result takes no place from the others and comes after them; its own place means nothing.
+// ListLeaderboardNoticeStandings ranks the same way.
 func (q *Queries) ListLeaderboardStandings(ctx context.Context, arg ListLeaderboardStandingsParams) ([]ListLeaderboardStandingsRow, error) {
 	rows, err := q.db.Query(ctx, listLeaderboardStandings, arg.ViewerUserID, arg.LeaderboardIds)
 	if err != nil {
@@ -877,7 +1172,174 @@ func (q *Queries) ListLeaderboardStandings(ctx context.Context, arg ListLeaderbo
 			&i.VersionNumber,
 			&i.ReactionsCount,
 			&i.ReactedByMe,
+			&i.HiddenAt,
+			&i.HiddenReason,
+			&i.EditedAfterHidden,
 			&i.Place,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenLeaderboardReports = `-- name: ListOpenLeaderboardReports :many
+SELECT
+  x.id, x.reason, x.comment, x.created_at,
+  x.reporter_user_id, reporter.display_name AS reporter_display_name,
+  r.id AS result_id, r.time_sec, r.is_capped, r.rounds, r.reps, r.load_kg, r.distance_m, r.calories, r.note,
+  h.hidden_at, h.reason AS hidden_reason,
+  r.client_user_id, athlete.display_name, athlete.avatar_file_path, COALESCE(ua.etag, '')::text AS avatar_etag,
+  l.id AS leaderboard_id, l.title, l.score_type,
+  p.id AS program_id, p.name AS program_name, p.name_ru AS program_name_ru,
+  p.created_by AS trainer_user_id, trainer.display_name AS trainer_display_name
+FROM mentorix.program_block_leaderboard_result_reports x
+JOIN mentorix.users reporter ON reporter.id = x.reporter_user_id
+JOIN mentorix.program_block_leaderboard_results r ON r.id = x.program_block_leaderboard_result_id
+JOIN mentorix.users athlete ON athlete.id = r.client_user_id
+LEFT JOIN mentorix.user_avatars ua ON ua.user_id = athlete.id
+LEFT JOIN mentorix.program_block_leaderboard_hidden_clients h
+  ON h.program_block_leaderboard_id = r.program_block_leaderboard_id AND h.client_user_id = r.client_user_id
+JOIN mentorix.program_block_leaderboards l ON l.id = r.program_block_leaderboard_id
+JOIN mentorix.programs p ON p.id = l.program_id
+JOIN mentorix.users trainer ON trainer.id = p.created_by
+WHERE x.resolved_at IS NULL AND p.deleted_at IS NULL
+ORDER BY x.created_at, x.id
+LIMIT $2 OFFSET $1
+`
+
+type ListOpenLeaderboardReportsParams struct {
+	PageOffset int32 `json:"page_offset"`
+	PageLimit  int32 `json:"page_limit"`
+}
+
+type ListOpenLeaderboardReportsRow struct {
+	ID                  pgtype.UUID        `json:"id"`
+	Reason              string             `json:"reason"`
+	Comment             string             `json:"comment"`
+	CreatedAt           time.Time          `json:"created_at"`
+	ReporterUserID      pgtype.UUID        `json:"reporter_user_id"`
+	ReporterDisplayName string             `json:"reporter_display_name"`
+	ResultID            pgtype.UUID        `json:"result_id"`
+	TimeSec             *int32             `json:"time_sec"`
+	IsCapped            bool               `json:"is_capped"`
+	Rounds              *int32             `json:"rounds"`
+	Reps                *int32             `json:"reps"`
+	LoadKg              pgtype.Numeric     `json:"load_kg"`
+	DistanceM           *int32             `json:"distance_m"`
+	Calories            *int32             `json:"calories"`
+	Note                string             `json:"note"`
+	HiddenAt            pgtype.Timestamptz `json:"hidden_at"`
+	HiddenReason        *string            `json:"hidden_reason"`
+	ClientUserID        pgtype.UUID        `json:"client_user_id"`
+	DisplayName         string             `json:"display_name"`
+	AvatarFilePath      string             `json:"avatar_file_path"`
+	AvatarEtag          string             `json:"avatar_etag"`
+	LeaderboardID       pgtype.UUID        `json:"leaderboard_id"`
+	Title               string             `json:"title"`
+	ScoreType           string             `json:"score_type"`
+	ProgramID           pgtype.UUID        `json:"program_id"`
+	ProgramName         string             `json:"program_name"`
+	ProgramNameRu       string             `json:"program_name_ru"`
+	TrainerUserID       pgtype.UUID        `json:"trainer_user_id"`
+	TrainerDisplayName  string             `json:"trainer_display_name"`
+}
+
+func (q *Queries) ListOpenLeaderboardReports(ctx context.Context, arg ListOpenLeaderboardReportsParams) ([]ListOpenLeaderboardReportsRow, error) {
+	rows, err := q.db.Query(ctx, listOpenLeaderboardReports, arg.PageOffset, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOpenLeaderboardReportsRow{}
+	for rows.Next() {
+		var i ListOpenLeaderboardReportsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Reason,
+			&i.Comment,
+			&i.CreatedAt,
+			&i.ReporterUserID,
+			&i.ReporterDisplayName,
+			&i.ResultID,
+			&i.TimeSec,
+			&i.IsCapped,
+			&i.Rounds,
+			&i.Reps,
+			&i.LoadKg,
+			&i.DistanceM,
+			&i.Calories,
+			&i.Note,
+			&i.HiddenAt,
+			&i.HiddenReason,
+			&i.ClientUserID,
+			&i.DisplayName,
+			&i.AvatarFilePath,
+			&i.AvatarEtag,
+			&i.LeaderboardID,
+			&i.Title,
+			&i.ScoreType,
+			&i.ProgramID,
+			&i.ProgramName,
+			&i.ProgramNameRu,
+			&i.TrainerUserID,
+			&i.TrainerDisplayName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenLeaderboardReportsByBoard = `-- name: ListOpenLeaderboardReportsByBoard :many
+SELECT r.program_block_leaderboard_id AS leaderboard_id, x.program_block_leaderboard_result_id AS result_id,
+  x.id, x.reason, x.comment, x.created_at, x.reporter_user_id, u.display_name AS reporter_display_name
+FROM mentorix.program_block_leaderboard_result_reports x
+JOIN mentorix.program_block_leaderboard_results r ON r.id = x.program_block_leaderboard_result_id
+JOIN mentorix.users u ON u.id = x.reporter_user_id
+WHERE r.program_block_leaderboard_id = ANY($1::uuid[])
+  AND x.resolved_at IS NULL
+ORDER BY x.created_at, x.id
+`
+
+type ListOpenLeaderboardReportsByBoardRow struct {
+	LeaderboardID       pgtype.UUID `json:"leaderboard_id"`
+	ResultID            pgtype.UUID `json:"result_id"`
+	ID                  pgtype.UUID `json:"id"`
+	Reason              string      `json:"reason"`
+	Comment             string      `json:"comment"`
+	CreatedAt           time.Time   `json:"created_at"`
+	ReporterUserID      pgtype.UUID `json:"reporter_user_id"`
+	ReporterDisplayName string      `json:"reporter_display_name"`
+}
+
+// The open reports on the results of the leaderboards, oldest first.
+func (q *Queries) ListOpenLeaderboardReportsByBoard(ctx context.Context, leaderboardIds []pgtype.UUID) ([]ListOpenLeaderboardReportsByBoardRow, error) {
+	rows, err := q.db.Query(ctx, listOpenLeaderboardReportsByBoard, leaderboardIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOpenLeaderboardReportsByBoardRow{}
+	for rows.Next() {
+		var i ListOpenLeaderboardReportsByBoardRow
+		if err := rows.Scan(
+			&i.LeaderboardID,
+			&i.ResultID,
+			&i.ID,
+			&i.Reason,
+			&i.Comment,
+			&i.CreatedAt,
+			&i.ReporterUserID,
+			&i.ReporterDisplayName,
 		); err != nil {
 			return nil, err
 		}
@@ -986,6 +1448,34 @@ func (q *Queries) LockLeaderboardForResult(ctx context.Context, id pgtype.UUID) 
 	return id, err
 }
 
+const lockLeaderboardReport = `-- name: LockLeaderboardReport :one
+SELECT resolved_at
+FROM mentorix.program_block_leaderboard_result_reports
+WHERE id = $1
+FOR NO KEY UPDATE
+`
+
+// resolved_at as committed by whoever held the row before.
+func (q *Queries) LockLeaderboardReport(ctx context.Context, id pgtype.UUID) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, lockLeaderboardReport, id)
+	var resolved_at pgtype.Timestamptz
+	err := row.Scan(&resolved_at)
+	return resolved_at, err
+}
+
+const lockLeaderboardResultForModeration = `-- name: LockLeaderboardResultForModeration :one
+SELECT id
+FROM mentorix.program_block_leaderboard_results
+WHERE id = $1
+FOR NO KEY UPDATE
+`
+
+func (q *Queries) LockLeaderboardResultForModeration(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockLeaderboardResultForModeration, id)
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockLeaderboardResultForReaction = `-- name: LockLeaderboardResultForReaction :one
 SELECT reactions_notify_at
 FROM mentorix.program_block_leaderboard_results
@@ -1054,6 +1544,23 @@ func (q *Queries) LockUsersForKeyShare(ctx context.Context, userIds []pgtype.UUI
 		return nil, err
 	}
 	return items, nil
+}
+
+const markHiddenResultEdited = `-- name: MarkHiddenResultEdited :exec
+UPDATE mentorix.program_block_leaderboard_hidden_clients
+SET edited_after_hidden = true
+WHERE program_block_leaderboard_id = $1 AND client_user_id = $2
+`
+
+type MarkHiddenResultEditedParams struct {
+	LeaderboardID pgtype.UUID `json:"leaderboard_id"`
+	ClientUserID  pgtype.UUID `json:"client_user_id"`
+}
+
+// Nothing to mark when the athlete is not hidden. Run under the leaderboard lock.
+func (q *Queries) MarkHiddenResultEdited(ctx context.Context, arg MarkHiddenResultEditedParams) error {
+	_, err := q.db.Exec(ctx, markHiddenResultEdited, arg.LeaderboardID, arg.ClientUserID)
+	return err
 }
 
 const removeLeaderboardReaction = `-- name: RemoveLeaderboardReaction :exec
@@ -1128,6 +1635,24 @@ func (q *Queries) TrainerOwnsProgram(ctx context.Context, arg TrainerOwnsProgram
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const unhideLeaderboardClient = `-- name: UnhideLeaderboardClient :execrows
+DELETE FROM mentorix.program_block_leaderboard_hidden_clients
+WHERE program_block_leaderboard_id = $1 AND client_user_id = $2
+`
+
+type UnhideLeaderboardClientParams struct {
+	LeaderboardID pgtype.UUID `json:"leaderboard_id"`
+	ClientUserID  pgtype.UUID `json:"client_user_id"`
+}
+
+func (q *Queries) UnhideLeaderboardClient(ctx context.Context, arg UnhideLeaderboardClientParams) (int64, error) {
+	result, err := q.db.Exec(ctx, unhideLeaderboardClient, arg.LeaderboardID, arg.ClientUserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateProgramBlockLeaderboard = `-- name: UpdateProgramBlockLeaderboard :exec

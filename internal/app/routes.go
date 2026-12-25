@@ -110,8 +110,10 @@ func Mount(e *echo.Echo, d Deps) Result {
 		auth.WithAppleAndroidPackage(cfg.AppleAndroidPackage),
 	).Mount(e)
 
+	// The athlete routes and the admin's report queue share it.
+	boardSvc := leaderboard.NewService(pool, cfg.JWTSecret).WithLogger(d.Logger)
 	adminSvc := admin.NewService(pool)
-	admin.NewHandlers(adminSvc, pool, cfg.JWTSecret).WithLogger(d.Logger).Mount(e)
+	admin.NewHandlers(adminSvc, boardSvc, pool, cfg.JWTSecret).WithLogger(d.Logger).Mount(e)
 
 	exSvc := exercise.NewService(pool)
 	exercise.NewHandlers(exSvc, pool, cfg.JWTSecret).Mount(e)
@@ -150,7 +152,7 @@ func Mount(e *echo.Echo, d Deps) Result {
 	workoutcomment.NewHandlers(commentSvc, pool, cfg.JWTSecret).Mount(e)
 
 	clientcompletion.NewHandlers(clientcompletion.NewService(pool), cfg.JWTSecret).Mount(e)
-	leaderboard.NewHandlers(leaderboard.NewService(pool, cfg.JWTSecret), pool, cfg.JWTSecret).Mount(e)
+	leaderboard.NewHandlers(boardSvc, pool, cfg.JWTSecret).Mount(e)
 	clientsticker.NewHandlers(clientsticker.NewService(pool), cfg.JWTSecret).Mount(e)
 	notification.NewHandlers(notification.NewSettingsService(pool), cfg.JWTSecret).Mount(e)
 	notification.NewDeviceHandlers(notification.NewDeviceService(pool), cfg.JWTSecret).Mount(e)

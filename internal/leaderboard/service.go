@@ -3,6 +3,7 @@ package leaderboard
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,6 +18,14 @@ import (
 type Service struct {
 	store     *Store
 	avatarURL avatarFunc
+	logger    *slog.Logger
+}
+
+// WithLogger sets where the trainer's moderation actions are logged. Without it nothing is
+// logged. Call it before the service is used.
+func (s *Service) WithLogger(l *slog.Logger) *Service {
+	s.logger = l
+	return s
 }
 
 // NewService signs the photo links with jwtSecret.
@@ -99,16 +108,18 @@ func (s *Service) PutResult(ctx context.Context, userID, leaderboardID uuid.UUID
 		if !ok {
 			return ErrNotFound
 		}
-		if me.Result != nil {
-			rank := me.Rank
-			previousRank = &rank
-		}
+		previousRank = me.place()
 		write, err := planWrite(p, me.Result, req)
 		if err != nil || !write {
 			return err
 		}
 		if err := upsertResult(ctx, q, userID, p, req); err != nil {
 			return err
+		}
+		if err := q.MarkHiddenResultEdited(ctx, sqlc.MarkHiddenResultEditedParams{
+			LeaderboardID: pgconv.ToPGUUID(leaderboardID), ClientUserID: pgconv.ToPGUUID(userID),
+		}); err != nil {
+			return fmt.Errorf("mark hidden result edited: %w", err)
 		}
 		return notifyOvertaken(ctx, q, userID, leaderboardID, rows[leaderboardID])
 	})

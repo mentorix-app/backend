@@ -18,7 +18,7 @@ func TestNewService(t *testing.T) {
 
 func TestHandlers_Mount_registersRoutes(t *testing.T) {
 	svc := &Service{plans: &fakePlanService{grants: map[uuid.UUID]subscription.Plan{}}}
-	h := NewHandlers(svc, nil, "test-jwt-secret-at-least-32-chars")
+	h := NewHandlers(svc, nil, nil, "test-jwt-secret-at-least-32-chars")
 	e := echo.New()
 	h.Mount(e)
 

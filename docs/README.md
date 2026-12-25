@@ -23,7 +23,8 @@
 | [features/program-blocks.md](features/program-blocks.md) | Exercise blocks in a day |
 | [features/program-block-visibility.md](features/program-block-visibility.md) | Block visibility per client |
 | [features/leaderboards.md](features/leaderboards.md) | Arena: leaderboard on a program block, results, ranking and fires |
-| [features/leaderboard-notifications.md](features/leaderboard-notifications.md) | Arena notices: new leaderboard, overtaken, fires |
+| [features/leaderboard-notifications.md](features/leaderboard-notifications.md) | Arena notices: new leaderboard, overtaken, fires, reports |
+| [features/leaderboard-moderation.md](features/leaderboard-moderation.md) | Arena moderation: hidden results, reports, admin queue |
 | [features/trainer-clients.md](features/trainer-clients.md) | Program assignment to client |
 | [features/trainer-invites.md](features/trainer-invites.md) | Trainer-to-client invites (Telegram) |
 | [features/telegram-bot.md](features/telegram-bot.md) | Telegram bot for clients |

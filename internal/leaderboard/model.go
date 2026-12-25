@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"mentorix-backend/internal/exercise"
 )
 
 var (
@@ -25,6 +27,10 @@ var (
 	ErrLocked = errors.New("leaderboard is locked")
 	// ErrOwnResult means the reaction is on the caller's own result.
 	ErrOwnResult = errors.New("cannot react to your own result")
+	// ErrOwnReport means the report is on the caller's own result.
+	ErrOwnReport = errors.New("cannot report your own result")
+	// ErrReportResolved means the action needs a report that is still open.
+	ErrReportResolved = errors.New("report already resolved")
 )
 
 // MaxNoteLen is the longest note on a result, in characters.
@@ -54,13 +60,11 @@ type MyStatus string
 const (
 	MyStatusNotSubmitted MyStatus = "not_submitted"
 	MyStatusSubmitted    MyStatus = "submitted"
-	// MyStatusHidden is in the contract for results a trainer takes off the ranking,
-	// which does not exist yet.
+	// MyStatusHidden means the trainer took the caller's result off the ranking.
 	MyStatusHidden MyStatus = "hidden"
 )
 
-// Hidden says why a result was taken off the ranking. Nothing hides a result yet, so
-// every field of this type is null.
+// Hidden says when and why the trainer took a result off the ranking.
 type Hidden struct {
 	HiddenAt time.Time `json:"hidden_at"`
 	Reason   string    `json:"reason"`
@@ -149,7 +153,7 @@ type Block struct {
 // MyResult is the caller's own result; only here is the note.
 type MyResult struct {
 	ResultID    uuid.UUID `json:"result_id"`
-	Rank        int       `json:"rank"`
+	Rank        *int      `json:"rank"` // null while the result is hidden
 	Score       Score     `json:"score"`
 	Note        string    `json:"note"`
 	Hidden      *Hidden   `json:"hidden"`
@@ -223,7 +227,8 @@ type TrainerListResponse struct {
 	Items []TrainerListItem `json:"items"`
 }
 
-// TrainerEntry is one result for the trainer. Rank is null for a former participant.
+// TrainerEntry is one result for the trainer. Rank is null for a former participant and
+// for a hidden result.
 type TrainerEntry struct {
 	Rank             *int      `json:"rank"`
 	ResultID         uuid.UUID `json:"result_id"`
@@ -239,6 +244,126 @@ type TrainerEntry struct {
 	ReactionsCount   int       `json:"reactions_count"`
 	Hidden           *Hidden   `json:"hidden"`
 	OpenReportsCount int       `json:"open_reports_count"`
+	// EditedAfterHidden says the athlete changed or re-entered the result since the hide.
+	EditedAfterHidden bool `json:"edited_after_hidden"`
+	// Reports are the open ones, oldest first.
+	Reports []TrainerReport `json:"reports"`
+}
+
+// ReportReason is why an athlete reports a result.
+type ReportReason string
+
+const (
+	ReportReasonInappropriateName   ReportReason = "inappropriate_name"
+	ReportReasonInappropriateAvatar ReportReason = "inappropriate_avatar"
+	ReportReasonFakeResult          ReportReason = "fake_result"
+	ReportReasonOther               ReportReason = "other"
+)
+
+// ReportRequest is the body of POST /client/leaderboard-results/{result_id}/reports.
+type ReportRequest struct {
+	Reason  ReportReason `json:"reason"`
+	Comment string       `json:"comment"`
+}
+
+// OwnReport is a report as its author gets it.
+type OwnReport struct {
+	ReportID  uuid.UUID    `json:"report_id"`
+	ResultID  uuid.UUID    `json:"result_id"`
+	Reason    ReportReason `json:"reason"`
+	Comment   string       `json:"comment"`
+	CreatedAt time.Time    `json:"created_at"`
+}
+
+// Person names a user to a trainer or an admin.
+type Person struct {
+	UserID      uuid.UUID `json:"user_id"`
+	DisplayName string    `json:"display_name"`
+}
+
+// TrainerReport is an open report on a result, with who made it. The athlete of the
+// result never gets it.
+type TrainerReport struct {
+	ReportID  uuid.UUID    `json:"report_id"`
+	Reason    ReportReason `json:"reason"`
+	Comment   string       `json:"comment"`
+	CreatedAt time.Time    `json:"created_at"`
+	Reporter  Person       `json:"reporter"`
+}
+
+// AdminAction is what an admin does with a report.
+type AdminAction string
+
+const (
+	ActionDismiss      AdminAction = "dismiss"
+	ActionHideResult   AdminAction = "hide_result"
+	ActionRemoveAvatar AdminAction = "remove_avatar"
+)
+
+// AdminResolveRequest is the body of POST /admin/leaderboard-reports/{report_id}/resolve.
+type AdminResolveRequest struct {
+	Action AdminAction `json:"action"`
+	// Reason is used by hide_result only, and may be empty.
+	Reason string `json:"reason"`
+}
+
+// ResolvedReport names what an admin's action was on.
+type ResolvedReport struct {
+	ResultID      uuid.UUID
+	AthleteUserID uuid.UUID
+}
+
+// AdminListParams is a page of the admin queue.
+type AdminListParams struct {
+	Page  int
+	Limit int
+}
+
+// AdminReportResult is the reported result.
+type AdminReportResult struct {
+	ResultID  uuid.UUID `json:"result_id"`
+	Score     Score     `json:"score"`
+	ScoreType ScoreType `json:"score_type"`
+	Note      string    `json:"note"`
+	Hidden    *Hidden   `json:"hidden"`
+}
+
+// AdminReportLeaderboard is the leaderboard of a reported result.
+type AdminReportLeaderboard struct {
+	LeaderboardID uuid.UUID `json:"leaderboard_id"`
+	Title         string    `json:"title"`
+}
+
+// AdminReportProgram is the program of a reported result.
+type AdminReportProgram struct {
+	ProgramID uuid.UUID `json:"program_id"`
+	Name      string    `json:"name"`
+	NameRu    string    `json:"name_ru"`
+}
+
+// AdminReport is one open report in the admin queue.
+type AdminReport struct {
+	ReportID    uuid.UUID              `json:"report_id"`
+	Reason      ReportReason           `json:"reason"`
+	Comment     string                 `json:"comment"`
+	CreatedAt   time.Time              `json:"created_at"`
+	Reporter    Person                 `json:"reporter"`
+	Result      AdminReportResult      `json:"result"`
+	Athlete     Athlete                `json:"athlete"`
+	Leaderboard AdminReportLeaderboard `json:"leaderboard"`
+	Program     AdminReportProgram     `json:"program"`
+	Trainer     Person                 `json:"trainer"`
+}
+
+// AdminReportList is the body of GET /admin/leaderboard-reports.
+type AdminReportList struct {
+	Items      []AdminReport       `json:"items"`
+	Pagination exercise.Pagination `json:"pagination"`
+}
+
+// HideRequest is the body of POST /trainer/leaderboard-results/{result_id}/hide.
+type HideRequest struct {
+	Reason string `json:"reason"`
 }
 
 // Athlete is a participant without a result.
@@ -314,8 +439,21 @@ type standing struct {
 	AvatarFilePath string
 	AvatarEtag     string
 	Result         *storedResult
-	// Rank is the place among the participants with a result, 0 without one.
+	// Rank is the place among the participants with a visible result. Without one it means
+	// nothing; read it through place.
 	Rank int
+}
+
+// visible says whether the athlete has a result that others can see and that ranks.
+func (s standing) visible() bool { return s.Result != nil && s.Result.Hidden == nil }
+
+// place is the athlete's place, nil without a visible result.
+func (s standing) place() *int {
+	if !s.visible() {
+		return nil
+	}
+	rank := s.Rank
+	return &rank
 }
 
 type storedResult struct {
@@ -328,4 +466,7 @@ type storedResult struct {
 	// ReactionsCount includes reactions of athletes who no longer take part.
 	ReactionsCount int
 	ReactedByMe    bool
+	// Hidden is set while the trainer keeps the result off the ranking.
+	Hidden            *Hidden
+	EditedAfterHidden bool
 }

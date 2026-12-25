@@ -115,7 +115,7 @@ func TestBuildRanking_open(t *testing.T) {
 		t.Errorf("ranks = %v", ranks)
 	}
 	my := got.MyResult
-	if my == nil || my.Rank != 2 || my.Note != "secret note of Carl" || my.Hidden != nil ||
+	if my == nil || my.Rank == nil || *my.Rank != 2 || my.Note != "secret note of Carl" || my.Hidden != nil ||
 		!my.SubmittedAt.Equal(at(9)) || !my.ModifiedAt.Equal(at(10)) {
 		t.Fatalf("my_result = %+v", my)
 	}
