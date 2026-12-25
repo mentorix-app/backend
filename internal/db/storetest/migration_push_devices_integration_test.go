@@ -37,7 +37,7 @@ func TestMigration41_pushDevices(t *testing.T) {
 		VALUES ($1, 'trainer_reply', '{}'::jsonb, 'sent', 'push')`, user)
 
 	// The down works with rows sent by push.
-	stepMigration(t, connStr, -4)
+	stepMigration(t, connStr, -5)
 	if n := countRows(t, pool, `SELECT count(*) FROM information_schema.tables
 		WHERE table_schema = 'mentorix' AND table_name = 'user_push_devices'`); n != 0 {
 		t.Fatalf("table after down = %d, want 0", n)
@@ -45,7 +45,7 @@ func TestMigration41_pushDevices(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE mentorix.notification_outbox SET channel = 'push'`); err == nil {
 		t.Fatal("the down left 'push' allowed")
 	}
-	stepMigration(t, connStr, 4)
+	stepMigration(t, connStr, 5)
 	if _, err := pool.Exec(ctx, `UPDATE mentorix.notification_outbox SET channel = 'push'`); err != nil {
 		t.Fatalf("push after up: %v", err)
 	}

@@ -167,6 +167,12 @@ INSERT INTO mentorix.client_day_stickers (user_id, sticker_date, icon, color, te
 SELECT $1::uuid, DATE '2026-01-01' + count(*)::int, 'run', 'sky', 'five km'
 FROM mentorix.client_day_stickers WHERE user_id = $1::uuid`, client)
 
+	// One health day per call, dated like the stickers so that a second call adds its own.
+	exec("health day", `
+INSERT INTO mentorix.client_health_daily_metrics (client_user_id, metric_date, steps, source)
+SELECT $1::uuid, DATE '2026-01-01' + count(*)::int, 5000, 'ios_healthkit'
+FROM mentorix.client_health_daily_metrics WHERE client_user_id = $1::uuid`, client)
+
 	// One photo per user: a second call for the same client leaves the first one.
 	exec("profile photo", `
 INSERT INTO mentorix.user_avatars (user_id, content_type, image, width, height, etag)
@@ -328,6 +334,7 @@ func TestAccountDeletion_removesTheClientAndLeavesEverythingElse(t *testing.T) {
 		"trainer_clients.client_user_id", "program_block_clients.client_user_id", "program_assignments.client_user_id",
 		"client_workout_completions.client_user_id", "trainer_invites.consumed_by",
 		"client_day_stickers.user_id", "user_avatars.user_id",
+		"client_health_daily_metrics.client_user_id",
 		"notification_outbox.user_id", "user_notification_settings.user_id", "user_push_devices.user_id",
 		"program_block_leaderboard_results.client_user_id",
 		"program_block_leaderboard_hidden_clients.client_user_id",
@@ -382,6 +389,7 @@ func TestAccountDeletion_removesTheClientAndLeavesEverythingElse(t *testing.T) {
 		"program_block_leaderboard_hidden_clients": -2,
 		"program_block_leaderboard_result_reports": -2,
 		"client_day_stickers":                      -2,
+		"client_health_daily_metrics":              -2,
 		"user_avatars":                             -1, // one photo per user, however many trainers
 		"notification_outbox":                      -4, // the assignment and the reply, per trainer
 		"user_notification_settings":               -1,

@@ -1934,6 +1934,127 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /client/health/daily:
+    get:
+      tags: [client]
+      summary: List the signed-in user's health days
+      description: >
+        The caller's own daily totals with a date from `from` to `to`, both days
+        included, oldest first. Both query parameters are required, `from` may not be
+        after `to`, and the range may hold at most 366 days. A day without data has
+        no item. No role is required.
+      operationId: clientListHealthDays
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: First day of the range, YYYY-MM-DD.
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          description: Last day of the range, YYYY-MM-DD.
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: The days in the range
+          headers:
+            Cache-Control:
+              description: Always `private, no-store`, the body holds health values
+              schema:
+                type: string
+                example: private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientHealthList"
+        "400":
+          description: >
+            A missing or malformed `from` or `to`, `from` after `to`, or a range of more
+            than 366 days (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    put:
+      tags: [client]
+      summary: Sync health days
+      description: >
+        Stores 1 to 31 days of totals read from Apple Health or Health Connect. An item
+        replaces its whole day: a metric that is absent or `null` means no data and
+        clears what was stored. An item with no metric at all removes the day. The last
+        write wins. Each `date` may appear once and must be from 366 days before the
+        server's UTC date to 1 day after it. Integer metrics must be whole numbers;
+        `body_weight_kg` is rounded to two decimals, then checked against its range.
+        One bad value refuses the whole packet, nothing is written, and `message` names
+        the item's date (its position when the date is malformed) and the field. A sync
+        that arrives after the data was deleted writes the days again, so stop syncing
+        before deleting. No role is required. The body is limited to 16000 bytes.
+      operationId: clientSyncHealthDays
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientHealthPut"
+      responses:
+        "204":
+          description: The days are stored
+        "400":
+          description: >
+            Invalid JSON or a value of the wrong type, an unknown `source`, no items or
+            more than 31, a malformed, repeated or out-of-window `date`, or a metric that
+            is out of range or not a whole number (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The signed-in account no longer exists (code `user_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The body is over 16000 bytes (code `payload_too_large`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [client]
+      summary: Delete all of the caller's health data
+      description: >
+        Removes every health day of the caller. It answers `204` also when there is
+        nothing to remove, so repeating the call is safe. A token of an account
+        that no longer exists gets `404 user_not_found` and nothing is removed.
+      operationId: clientDeleteHealthDays
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: The caller has no health days now
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The signed-in account no longer exists (code `user_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /client/trainers:
     get:
       tags: [trainer]
@@ -2406,6 +2527,79 @@ paths:
           description: Trainer role required
         "404":
           description: Client is not linked to the trainer (code `client_not_found`)
+
+  /trainer/clients/{client_user_id}/health:
+    parameters:
+      - $ref: "#/components/parameters/ClientUserId"
+    get:
+      tags: [trainer]
+      summary: List a client's health days
+      description: >
+        A client's daily totals for the trainer, oldest first, with the same range
+        parameters and items as `GET /client/health/daily`. It answers only while the
+        link is active and the client shares health data with the caller
+        (`PATCH /client/trainers/{trainer_id}/sharing`). All stored days in the range
+        are returned, also those from before the client switched sharing on. A day
+        without data has no item. The caller needs the trainer role; an admin has no
+        access. The id and the range are checked before the link.
+      operationId: trainerListClientHealthDays
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: First day of the range, YYYY-MM-DD.
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          description: Last day of the range, YYYY-MM-DD.
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: The days in the range
+          headers:
+            Cache-Control:
+              description: Always `private, no-store`, the body holds health values
+              schema:
+                type: string
+                example: private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientHealthList"
+        "400":
+          description: >
+            A client id that is not a UUID, a missing or malformed `from` or `to`,
+            `from` after `to`, or a range of more than 366 days (code `bad_request`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: >
+            The client's link with the caller is not active or the client does not
+            share health data (code `sharing_disabled`), or the caller is not a
+            trainer (code `forbidden`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: >
+            The client is not linked to the caller, or there is no such client (code
+            `client_not_found`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /trainer/clients/{client_user_id}/completions:
     parameters:
@@ -5941,6 +6135,117 @@ components:
           description: Oldest day first. Empty when there is no sticker in the range.
           items:
             $ref: "#/components/schemas/ClientSticker"
+
+    HealthSource:
+      type: string
+      description: The health system of the phone that sent the day.
+      enum: [ios_healthkit, android_health_connect]
+
+    ClientHealthDayPut:
+      type: object
+      description: Totals of one calendar day. An absent metric and `null` both mean no data.
+      required: [date]
+      properties:
+        date:
+          type: string
+          format: date
+        steps:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 200000
+        active_energy_kcal:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 20000
+        resting_heart_rate:
+          type: integer
+          nullable: true
+          minimum: 20
+          maximum: 250
+        avg_heart_rate:
+          type: integer
+          nullable: true
+          minimum: 20
+          maximum: 250
+        sleep_minutes:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 1440
+        body_weight_kg:
+          type: number
+          nullable: true
+          minimum: 20
+          maximum: 400
+
+    ClientHealthPut:
+      type: object
+      required: [source, items]
+      properties:
+        source:
+          $ref: "#/components/schemas/HealthSource"
+        items:
+          type: array
+          minItems: 1
+          maxItems: 31
+          items:
+            $ref: "#/components/schemas/ClientHealthDayPut"
+
+    ClientHealthDay:
+      type: object
+      required: [date, steps, active_energy_kcal, resting_heart_rate, avg_heart_rate, sleep_minutes, body_weight_kg, source, synced_at]
+      properties:
+        date:
+          type: string
+          format: date
+        steps:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 200000
+        active_energy_kcal:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 20000
+        resting_heart_rate:
+          type: integer
+          nullable: true
+          minimum: 20
+          maximum: 250
+        avg_heart_rate:
+          type: integer
+          nullable: true
+          minimum: 20
+          maximum: 250
+        sleep_minutes:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 1440
+        body_weight_kg:
+          type: number
+          nullable: true
+          minimum: 20
+          maximum: 400
+        source:
+          $ref: "#/components/schemas/HealthSource"
+        synced_at:
+          type: string
+          format: date-time
+          description: When the day was last written.
+
+    ClientHealthList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: Oldest day first. Empty when there is no data in the range.
+          items:
+            $ref: "#/components/schemas/ClientHealthDay"
 
     ClientProgramAssignment:
       type: object

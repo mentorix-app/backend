@@ -11,6 +11,7 @@ import (
 	"mentorix-backend/internal/auth"
 	"mentorix-backend/internal/avatarhttp"
 	"mentorix-backend/internal/clientcompletion"
+	"mentorix-backend/internal/clienthealth"
 	"mentorix-backend/internal/clientsticker"
 	"mentorix-backend/internal/exercise"
 	"mentorix-backend/internal/health"
@@ -160,6 +161,10 @@ func schemaBindings() []schemaBinding {
 		{name: "ClientSticker", typ: reflect.TypeOf(clientsticker.Sticker{})},
 		{name: "ClientStickerPut", typ: reflect.TypeOf(clientsticker.PutRequest{})},
 		{name: "ClientStickerList", typ: reflect.TypeOf(clientsticker.ListResponse{})},
+		{name: "ClientHealthPut", typ: reflect.TypeOf(clienthealth.PutRequest{})},
+		{name: "ClientHealthDayPut", typ: reflect.TypeOf(clienthealth.PutDay{})},
+		{name: "ClientHealthDay", typ: reflect.TypeOf(clienthealth.Day{})},
+		{name: "ClientHealthList", typ: reflect.TypeOf(clienthealth.ListResponse{})},
 		{name: "NotificationSettings", typ: reflect.TypeOf(notification.Settings{})},
 		{name: "NotificationSettingsPut", typ: reflect.TypeOf(notification.SettingsRequest{})},
 		{name: "PushDevicePut", typ: reflect.TypeOf(notification.DeviceRequest{})},
@@ -296,6 +301,7 @@ func enumBindings() []enumBinding {
 		}},
 		{name: "StickerIcon", values: clientsticker.Icons},
 		{name: "StickerColor", values: clientsticker.Colors},
+		{name: "HealthSource", values: clienthealth.Sources},
 		{name: "PlanCode", values: []string{
 			string(subscription.PlanFree), string(subscription.PlanAdvance), string(subscription.PlanElite),
 		}},

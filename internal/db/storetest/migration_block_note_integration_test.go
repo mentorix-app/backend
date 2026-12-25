@@ -75,8 +75,8 @@ func TestMigration37_downRefusesWhileNotesExist(t *testing.T) {
 		t.Fatalf("create note: %v", err)
 	}
 
-	// Leave versions 43 to 38 first, so the step below is the down of 37.
-	stepMigration(t, connStr, -7)
+	// Leave versions 45 to 38 first, so the step below is the down of 37.
+	stepMigration(t, connStr, -8)
 	err = stepMigrationErr(t, connStr, -1)
 	if err == nil || !strings.Contains(err.Error(), "note blocks exist") {
 		t.Fatalf("down error = %v, want a refusal that names the note blocks", err)
@@ -95,7 +95,7 @@ func TestMigration37_downRefusesWhileNotesExist(t *testing.T) {
 func TestMigration37_downRestoresTheTwelveValueCheck(t *testing.T) {
 	pool, connStr := NewPoolWithURL(t)
 
-	stepMigration(t, connStr, -8)
+	stepMigration(t, connStr, -9)
 	for _, table := range noteBlockTables {
 		if def := constraintDef(t, pool, table+"_block_type_check"); def == "" || strings.Contains(def, "'note'") {
 			t.Fatalf("%s CHECK after down = %q, want the 12 values without note", table, def)
@@ -104,7 +104,7 @@ func TestMigration37_downRestoresTheTwelveValueCheck(t *testing.T) {
 			t.Fatalf("%s note instruction CHECK survived the down: %s", table, def)
 		}
 	}
-	stepMigration(t, connStr, 8)
+	stepMigration(t, connStr, 9)
 	for _, table := range noteBlockTables {
 		if def := constraintDef(t, pool, table+"_block_type_check"); !strings.Contains(def, "'note'") {
 			t.Fatalf("%s CHECK after up = %s, want note allowed", table, def)

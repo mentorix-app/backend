@@ -18,6 +18,7 @@ import (
 	"mentorix-backend/internal/avatar"
 	"mentorix-backend/internal/avatarhttp"
 	"mentorix-backend/internal/clientcompletion"
+	"mentorix-backend/internal/clienthealth"
 	"mentorix-backend/internal/clientsticker"
 	"mentorix-backend/internal/config"
 	"mentorix-backend/internal/exercise"
@@ -154,6 +155,7 @@ func Mount(e *echo.Echo, d Deps) Result {
 	clientcompletion.NewHandlers(clientcompletion.NewService(pool), cfg.JWTSecret).Mount(e)
 	leaderboard.NewHandlers(boardSvc, pool, cfg.JWTSecret).Mount(e)
 	clientsticker.NewHandlers(clientsticker.NewService(pool), cfg.JWTSecret).Mount(e)
+	clienthealth.NewHandlers(clienthealth.NewService(pool), auth.TrainerMiddleware(pool), cfg.JWTSecret).Mount(e)
 	notification.NewHandlers(notification.NewSettingsService(pool), cfg.JWTSecret).Mount(e)
 	notification.NewDeviceHandlers(notification.NewDeviceService(pool), cfg.JWTSecret).Mount(e)
 

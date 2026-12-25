@@ -261,8 +261,9 @@ func (s *Store) LinkTelegram(ctx context.Context, appUserID uuid.UUID, telegramU
 		}
 		return uuid.Nil, fmt.Errorf("grant client role: %w", err)
 	}
-	// The app account's notification settings, push devices and unsent notifications would
-	// go with its row. Settings chosen in the app win.
+	// The app account's notification settings, push devices, unsent notifications and health
+	// days would go with its row. Settings chosen in the app win; a health day the surviving
+	// account already has stays.
 	if err := qtx.MoveNotificationSettings(ctx, sqlc.MoveNotificationSettingsParams{
 		ToUserID:   ownerPG,
 		FromUserID: appPG,
@@ -280,6 +281,12 @@ func (s *Store) LinkTelegram(ctx context.Context, appUserID uuid.UUID, telegramU
 		FromUserID: appPG,
 	}); err != nil {
 		return uuid.Nil, fmt.Errorf("move push devices: %w", err)
+	}
+	if err := qtx.MoveClientHealthDays(ctx, sqlc.MoveClientHealthDaysParams{
+		ToUserID:   ownerPG,
+		FromUserID: appPG,
+	}); err != nil {
+		return uuid.Nil, fmt.Errorf("move health days: %w", err)
 	}
 	if _, err := qtx.DeleteUserByID(ctx, appPG); err != nil {
 		if isReferenceOrCheckViolation(err) {
