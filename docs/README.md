@@ -32,6 +32,7 @@
 | [features/push-devices.md](features/push-devices.md) | iPhone push devices: registration, lifecycle, APNs sender |
 | [features/client-app.md](features/client-app.md) | Client app: program, workout marks, stats |
 | [features/client-stickers.md](features/client-stickers.md) | Client day stickers: a personal note per calendar day |
+| [features/client-health.md](features/client-health.md) | Client health totals from the phone (steps, energy, heart rate, sleep, weight), read by the trainer with consent |
 | [features/user-avatar.md](features/user-avatar.md) | Profile photo: upload, signed photo links, Telegram fallback |
 | [features/workout-completions.md](features/workout-completions.md) | Marking program days and history |
 | [features/workout-comments.md](features/workout-comments.md) | Trainer responses to workout results |

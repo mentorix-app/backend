@@ -37,6 +37,19 @@ type MentorixClientDaySticker struct {
 	ModifiedAt  time.Time   `json:"modified_at"`
 }
 
+type MentorixClientHealthDailyMetric struct {
+	ClientUserID     pgtype.UUID    `json:"client_user_id"`
+	MetricDate       pgtype.Date    `json:"metric_date"`
+	Steps            *int32         `json:"steps"`
+	ActiveEnergyKcal *int32         `json:"active_energy_kcal"`
+	RestingHeartRate *int32         `json:"resting_heart_rate"`
+	AvgHeartRate     *int32         `json:"avg_heart_rate"`
+	SleepMinutes     *int32         `json:"sleep_minutes"`
+	BodyWeightKg     pgtype.Numeric `json:"body_weight_kg"`
+	Source           string         `json:"source"`
+	SyncedAt         time.Time      `json:"synced_at"`
+}
+
 type MentorixClientWorkoutCompletion struct {
 	ID                  pgtype.UUID `json:"id"`
 	ClientUserID        pgtype.UUID `json:"client_user_id"`

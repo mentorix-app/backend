@@ -128,7 +128,7 @@ func TestMigration44_hiddenClientsAndReports(t *testing.T) {
 		return countRows(t, pool, `SELECT count(*) FROM information_schema.tables WHERE table_schema = 'mentorix'
 			AND table_name IN ('program_block_leaderboard_hidden_clients', 'program_block_leaderboard_result_reports')`)
 	}
-	stepMigration(t, connStr, -1)
+	stepMigration(t, connStr, -2)
 	if n := tables(); n != 0 {
 		t.Fatalf("tables after down = %d, want 0", n)
 	}
@@ -140,7 +140,7 @@ func TestMigration44_hiddenClientsAndReports(t *testing.T) {
 		WHERE user_id = $1 AND event_type <> 'leaderboard_reported'`, reporter); n != 2 {
 		t.Errorf("other notifications after down = %d, want 2", n)
 	}
-	stepMigration(t, connStr, 1)
+	stepMigration(t, connStr, 2)
 	if n := tables(); n != 2 {
 		t.Fatalf("tables after up = %d, want 2", n)
 	}
@@ -150,6 +150,8 @@ func TestMigration44_hiddenClientsAndReports(t *testing.T) {
 // must not hold the outbox while it waits for users.
 func TestMigration44_downLeavesTheOutboxUntilItHasTheUsers(t *testing.T) {
 	pool, connStr := NewPoolWithURL(t)
+	// Back to version 44, so that the step below is migration 44's own down.
+	stepMigration(t, connStr, -1)
 	user := newClientWithIdentity(t, auth.NewStore(pool), auth.ProviderGoogle, "g-migration-44-order", "")
 	execSQL(t, pool, "queued", `INSERT INTO mentorix.notification_outbox (user_id, event_type, payload)
 		VALUES ($1, 'leaderboard_reported', '{}'::jsonb)`, user)

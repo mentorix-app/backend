@@ -50,6 +50,7 @@ The analytics answer is the signed-link page's, kept the same on purpose. The co
 - `sharing_modified_at` (in `trainer_clients`) moves only when the value changes. The API does not return it.
 - Errors: `400 bad_request` for invalid JSON, a trainer id that is not a UUID, or a missing or non-boolean `shares_health`; `401` without a valid token; `403 client_not_linked` when the caller has no link with that trainer, an unknown trainer id included; `422 client_blocked` when the trainer blocked the caller; `413 payload_too_large` over 16 KB, checked after the token.
 - `GET /client/trainers` lists the same value as `shares_health` on each item.
+- While it is on, the trainer reads the client's stored health days, including those from before the switch was turned on. Turning it off closes that read at once. See [client-health.md](client-health.md).
 
 ## Marking a day
 

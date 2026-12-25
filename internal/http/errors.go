@@ -53,6 +53,7 @@ const (
 	CodeClientBlocked           = "client_blocked"
 	CodeProgramNotPublished     = "program_not_published"
 	CodeClientNotFound          = "client_not_found"
+	CodeSharingDisabled         = "sharing_disabled"
 	CodeQuotaExceeded           = "quota_exceeded"
 	CodeProgramChanged          = "program_changed"
 	CodeDayNotFound             = "day_not_found"

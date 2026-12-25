@@ -76,7 +76,7 @@ func TestMigration43_reactionsAndLeaderboardEvents(t *testing.T) {
 			(SELECT count(*) FROM information_schema.columns WHERE table_schema = 'mentorix'
 				AND column_name = 'reactions_notify_at')`)
 	}
-	stepMigration(t, connStr, -2)
+	stepMigration(t, connStr, -3)
 	if n := newShape(); n != 0 {
 		t.Fatalf("after down: %d new objects left", n)
 	}

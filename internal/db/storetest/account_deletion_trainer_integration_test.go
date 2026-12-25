@@ -178,6 +178,7 @@ func TestAccountDeletion_clientTrainerWithoutTrainerDataIsDeletedWithItsClientDa
 		"program_block_leaderboard_hidden_clients": -1,
 		"program_block_leaderboard_result_reports": -1,
 		"client_day_stickers":                      -1,
+		"client_health_daily_metrics":              -1,
 		"user_avatars":                             -1,
 		"notification_outbox":                      -2,
 		"user_notification_settings":               -1,

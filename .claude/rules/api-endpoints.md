@@ -87,10 +87,10 @@ Day id **only** where the operation is about the day's block list (create, reord
 | `/admin/trainers/{user_id}/plan` | grant (`PUT`) or revoke (`DELETE`) a trainer plan |
 | `/trainer/clients/program-assignment` | bulk assign (`PUT`); read one client via `GET …/{client_user_id}/program-assignment` |
 | `/users/{user_id}/avatar` | `GET` by signed link only (no token); the older `/trainer/clients/{client_user_id}/avatar` serves the same photo |
-| `/client/avatar` | own profile photo: `PUT` (raw JPEG or PNG body), `DELETE` |
+| `/client/avatar`, `/admin/users/{user_id}/avatar` | own profile photo: `PUT` (raw JPEG or PNG body), `DELETE`; on the admin path `DELETE` removes a user's uploaded photo |
 | `/client/push-devices/{installation_id}` | the caller's iPhone installation for push: `PUT` registers, `DELETE` removes; any signed-in user |
-| `/admin/users/{user_id}/avatar` | `DELETE`: admin removes a user's uploaded photo |
 | `/client/leaderboards`, `/client/leaderboard-results/{result_id}/reaction`, `/client/leaderboard-results/{result_id}/reports`, `/trainer/programs/{program_id}/leaderboards`, `/trainer/leaderboard-results/{result_id}/hide`, `/trainer/leaderboard-reports/{report_id}/resolve`, `/admin/leaderboard-reports` | Arena: any signed-in user takes part; the trainer reads and moderates only as the program's creator; `reaction` is `PUT` (put a fire) and `DELETE` (take it back), no body; `reports` and `hide`, `unhide` and `resolve` are `POST`; the report queue is for admins |
+| `/client/health/daily`, `/trainer/clients/{client_user_id}/health` | health days: the owner does `GET`, `PUT` (sync) and `DELETE` (all), any signed-in user; the trainer only reads, while the client shares with them |
 | `/health`, `/health/ready` | no `created_at` |
 
 `POST /telegram/webhook` (`cmd/api/main.go`) is called only by Telegram. It is deliberately outside `api/openapi.yaml` and the contract test.
