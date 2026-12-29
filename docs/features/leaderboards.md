@@ -88,7 +88,7 @@ An athlete with a result of their own can put a fire on another athlete's result
 
 ## Trainer reads
 
-Only the program's creator reads these, through `/trainer/programs/{program_id}/leaderboards`. Anyone else gets `404`. The list includes switched off leaderboards, with `enabled: false`.
+Only the program's creator reads these, through `/trainer/programs/{program_id}/leaderboards`. Anyone else gets `404`. The list includes switched off leaderboards that have a result, with `enabled: false`. A switched off leaderboard with no result is left out. Switching it on again brings it back. `GET .../leaderboards/{leaderboard_id}` still answers for one the list leaves out.
 
 - Week, day and block type come from the working tree, else the newest saved version with the block; `null` when neither has it.
 - The full ranking holds every result. A hidden result carries `hidden` (`hidden_at`, `reason`), `edited_after_hidden`, its open `reports` and no rank. Former participants have `rank: null` and `is_participant: false`, and show the version number they entered on.

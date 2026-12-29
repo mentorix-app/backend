@@ -408,7 +408,8 @@ SELECT EXISTS (
 );
 
 -- name: ListTrainerLeaderboards :many
--- The leaderboards of a program, the switched off ones included. The place comes from the
+-- The leaderboards of a program. Without leaderboard_id, a switched off one with no result
+-- row is left out; asked for by id, it is still returned. The place comes from the
 -- working tree and, when the block has left it, from the newest version that has it.
 -- A leaderboard found in neither has an empty block type.
 SELECT
@@ -440,6 +441,14 @@ LEFT JOIN LATERAL (
 ) saved ON true
 WHERE l.program_id = sqlc.arg('program_id')
   AND (sqlc.narg('leaderboard_id')::uuid IS NULL OR l.id = sqlc.narg('leaderboard_id')::uuid)
+  AND (
+    sqlc.narg('leaderboard_id')::uuid IS NOT NULL
+    OR l.disabled_at IS NULL
+    OR EXISTS (
+      SELECT 1 FROM mentorix.program_block_leaderboard_results r
+      WHERE r.program_block_leaderboard_id = l.id
+    )
+  )
 ORDER BY 6, 7, COALESCE(tree.sort_order, saved.sort_order), l.title, l.id;
 
 -- name: ListFormerLeaderboardResults :many

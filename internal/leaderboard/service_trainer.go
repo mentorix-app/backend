@@ -12,7 +12,8 @@ import (
 )
 
 // trainerBoards returns the leaderboards of a program of the trainer's own, with the
-// standings of each. leaderboardID narrows it to one.
+// standings of each. leaderboardID narrows it to one, which is returned even when the
+// list would leave it out.
 func (s *Service) trainerBoards(
 	ctx context.Context, trainerUserID, programID uuid.UUID, leaderboardID *uuid.UUID,
 ) ([]TrainerListItem, map[uuid.UUID][]standing, openReports, error) {
@@ -75,7 +76,8 @@ func hiddenCount(rows []standing) int {
 	return n
 }
 
-// TrainerList returns the leaderboards of a program, the switched off ones included.
+// TrainerList returns the leaderboards of a program. A switched off one is listed only
+// when it has a result.
 func (s *Service) TrainerList(ctx context.Context, trainerUserID, programID uuid.UUID) (TrainerListResponse, error) {
 	items, _, _, err := s.trainerBoards(ctx, trainerUserID, programID, nil)
 	if err != nil {

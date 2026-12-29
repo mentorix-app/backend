@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -306,7 +307,8 @@ func TestBlockLeaderboard_readsAndVisibility(t *testing.T) {
 		execSQL(t, pool, "unlink", `UPDATE mentorix.trainer_clients SET status = 'blocked' WHERE client_user_id = $1`, boris)
 
 		list, err := a.boards.TrainerList(ctx, a.trainer, a.programID)
-		if err != nil || len(list.Items) != 2 {
+		// The switched off one has no result, so it is left out.
+		if err != nil || len(list.Items) != 1 {
 			t.Fatalf("TrainerList = %+v, %v", list, err)
 		}
 		item := list.Items[0]
@@ -315,10 +317,6 @@ func TestBlockLeaderboard_readsAndVisibility(t *testing.T) {
 			item.DayNumber == nil || *item.DayNumber != 1 || item.LastResultAt == nil || item.HiddenCount != 0 || item.OpenReportsCount != 0 {
 			t.Errorf("item = %+v", item)
 		}
-		if other := list.Items[1]; other.Enabled || other.SubmittedCount != 0 || other.LastResultAt != nil {
-			t.Errorf("switched off item = %+v", other)
-		}
-
 		got, err := a.boards.TrainerRanking(ctx, a.trainer, a.programID, first)
 		if err != nil {
 			t.Fatalf("TrainerRanking: %v", err)
@@ -352,6 +350,54 @@ func TestBlockLeaderboard_readsAndVisibility(t *testing.T) {
 		}
 		if _, err := other.boards.TrainerRanking(ctx, other.trainer, other.programID, first); !errors.Is(err, leaderboard.ErrNotFound) {
 			t.Errorf("another program's leaderboard: %v", err)
+		}
+	})
+
+	t.Run("trainer list and switched off leaderboards", func(t *testing.T) {
+		a := newArena(t, pool, "lbv-off", 5)
+		blocks := a.blocks(t)
+		anna, boris := a.athlete(t, "anna"), a.athlete(t, "boris")
+		on := a.board(t, blocks[0].ID, leaderboard.ScoreTypeReps)
+		empty := a.board(t, blocks[1].ID, leaderboard.ScoreTypeReps)
+		withResult := a.board(t, blocks[2].ID, leaderboard.ScoreTypeReps)
+		onlyHidden := a.board(t, blocks[3].ID, leaderboard.ScoreTypeReps)
+		onlyFormer := a.board(t, blocks[4].ID, leaderboard.ScoreTypeReps)
+		a.mustPut(t, anna, withResult, reps(10))
+		a.mustPut(t, anna, onlyHidden, reps(10))
+		a.hide(t, a.resultID(t, anna, onlyHidden), "Wrong weight")
+		a.mustPut(t, boris, onlyFormer, reps(10))
+		execSQL(t, pool, "unlink", `UPDATE mentorix.trainer_clients SET status = 'blocked' WHERE client_user_id = $1`, boris)
+		for _, b := range blocks[1:5] {
+			a.disable(t, b.ID)
+		}
+
+		listed := func() map[uuid.UUID]bool {
+			t.Helper()
+			list, err := a.boards.TrainerList(ctx, a.trainer, a.programID)
+			if err != nil {
+				t.Fatalf("TrainerList: %v", err)
+			}
+			enabled := map[uuid.UUID]bool{}
+			for _, item := range list.Items {
+				enabled[item.LeaderboardID] = item.Enabled
+			}
+			return enabled
+		}
+		want := map[uuid.UUID]bool{on: true, withResult: false, onlyHidden: false, onlyFormer: false}
+		if got := listed(); !maps.Equal(got, want) {
+			t.Errorf("listed (id: enabled) = %v, want %v without %v", got, want, empty)
+		}
+
+		// An open page of the left out one still loads.
+		ranking, err := a.boards.TrainerRanking(ctx, a.trainer, a.programID, empty)
+		if err != nil || ranking.LeaderboardID != empty || ranking.Enabled || len(ranking.Entries) != 0 {
+			t.Errorf("TrainerRanking of the left out one = %+v, %v", ranking, err)
+		}
+
+		a.mustSet(t, blocks[1].ID, "Board", leaderboard.ScoreTypeReps)
+		want[empty] = true
+		if got := listed(); !maps.Equal(got, want) {
+			t.Errorf("after switching on = %v, want %v", got, want)
 		}
 	})
 
