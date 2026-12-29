@@ -70,6 +70,10 @@ The uploaded `200` and `304` and the Telegram fallback send `X-Content-Type-Opti
 
 `mentorix.user_avatars` cascades from `users`, so the photo is deleted with the account in the same transaction. It does not block the deletion ([account-deletion.md](account-deletion.md)).
 
+## Telegram link merge
+
+When a Telegram links to an account that already exists, the empty app account is deleted (see [auth.md](auth.md)). Its uploaded photo moves to the Telegram account in the same transaction. When both accounts have a photo, the one with the later `modified_at` stays whole. On equal times the Telegram account's photo stays. The moved photo shows wherever the Telegram account's photo shows. A refused link moves nothing.
+
 ## Storage
 
 Table `mentorix.user_avatars`, added by migration `000039_user_avatar_and_sharing`:

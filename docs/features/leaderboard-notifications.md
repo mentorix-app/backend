@@ -25,7 +25,7 @@ Three events tell an athlete about the Arena. A fourth tells the program's train
 - Taking a fire back before its message is due deletes it, if that message covers it. A fire from an earlier window stays as removed (`removed_at`). Putting a removed fire again restores it with no new message. Putting a deleted fire again after its message is due starts a new message. The rules for athletes are in [leaderboards.md](leaderboards.md#fires).
 - Lifetime: `leaderboard_overtaken` and `leaderboard_reported` rows expire 48 hours after `created_at`; `leaderboard_new` and `leaderboard_reactions` rows 49 hours after it ([notifications.md](notifications.md#retention)).
 - Clock: the database clock dates each fire and alone decides whether a window has ended. The worker takes a share lock on the result before it counts, so a fire still being written is either counted or waits. Until its window has ended, a fire message waits without an attempt.
-- Locked accounts: the writers take the athletes' user rows with `FOR KEY SHARE SKIP LOCKED`. An athlete whose user row is locked at that moment (account deletion, trainer activation, Telegram link merge) gets no `leaderboard_new` or `leaderboard_overtaken` row. The write does not wait for the lock.
+- Locked accounts: the writers take the athletes' user rows with `FOR KEY SHARE SKIP LOCKED`. An athlete whose user row is locked at that moment (account deletion, trainer activation, or the app account of a Telegram link merge) gets no `leaderboard_new` or `leaderboard_overtaken` row. The write does not wait for the lock. The Telegram account of a merge holds only `FOR NO KEY UPDATE`, which this lock does not conflict with, so it still gets its rows.
 
 ## Reports
 

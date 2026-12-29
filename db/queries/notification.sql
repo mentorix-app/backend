@@ -11,9 +11,10 @@ VALUES (
 ON CONFLICT (dedupe_key) DO NOTHING;
 
 -- The next two write rows for athletes other than the one who made the change. SKIP LOCKED
--- leaves out anyone whose user row is locked: an account deletion, a trainer activation or
--- a Telegram link merge in progress. The change must not wait for it, nor fail because of
--- it. The athlete gets no message about it. The row lock holds the account until the commit.
+-- leaves out anyone whose user row is locked FOR UPDATE: an account deletion, a trainer
+-- activation, or the app account of a Telegram link merge in progress (the surviving
+-- account's lock does not conflict). The change must not wait for it, nor fail because of
+-- it. A skipped athlete gets no message about it. The row lock holds the account until the commit.
 
 -- name: InsertLeaderboardNewNotifications :exec
 -- One row for every participant of a leaderboard that was just created.

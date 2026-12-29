@@ -220,8 +220,16 @@ func (s *Store) LinkTelegram(ctx context.Context, appUserID uuid.UUID, telegramU
 	if bytes.Compare(ownerPG.Bytes[:], appPG.Bytes[:]) < 0 {
 		lockIDs[0], lockIDs[1] = ownerPG, appPG
 	}
+	// The app user is deleted, so it is locked against references to it. The owner stays, and
+	// its own saves must not wait here (see LockUserForNoKeyUpdate).
 	for _, id := range lockIDs {
-		if _, err := qtx.LockUserForUpdate(ctx, id); err != nil {
+		var err error
+		if id == appPG {
+			_, err = qtx.LockUserForUpdate(ctx, id)
+		} else {
+			_, err = qtx.LockUserForNoKeyUpdate(ctx, id)
+		}
+		if err != nil {
 			switch {
 			case !errors.Is(err, pgx.ErrNoRows):
 				return uuid.Nil, fmt.Errorf("lock user: %w", err)
@@ -261,9 +269,10 @@ func (s *Store) LinkTelegram(ctx context.Context, appUserID uuid.UUID, telegramU
 		}
 		return uuid.Nil, fmt.Errorf("grant client role: %w", err)
 	}
-	// The app account's notification settings, push devices, unsent notifications and health
-	// days would go with its row. Settings chosen in the app win; a health day the surviving
-	// account already has stays.
+	// The app account's notification settings, push devices, unsent notifications, health days,
+	// day stickers and uploaded photo would go with its row. Settings chosen in the app win; a
+	// health day the surviving account already has stays; of two stickers of one date, or two
+	// photos, the one modified later stays.
 	if err := qtx.MoveNotificationSettings(ctx, sqlc.MoveNotificationSettingsParams{
 		ToUserID:   ownerPG,
 		FromUserID: appPG,
@@ -287,6 +296,18 @@ func (s *Store) LinkTelegram(ctx context.Context, appUserID uuid.UUID, telegramU
 		FromUserID: appPG,
 	}); err != nil {
 		return uuid.Nil, fmt.Errorf("move health days: %w", err)
+	}
+	if err := qtx.MoveClientDayStickers(ctx, sqlc.MoveClientDayStickersParams{
+		ToUserID:   ownerPG,
+		FromUserID: appPG,
+	}); err != nil {
+		return uuid.Nil, fmt.Errorf("move day stickers: %w", err)
+	}
+	if err := qtx.MoveUserAvatar(ctx, sqlc.MoveUserAvatarParams{
+		ToUserID:   ownerPG,
+		FromUserID: appPG,
+	}); err != nil {
+		return uuid.Nil, fmt.Errorf("move photo: %w", err)
 	}
 	if _, err := qtx.DeleteUserByID(ctx, appPG); err != nil {
 		if isReferenceOrCheckViolation(err) {
