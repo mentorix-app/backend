@@ -1381,6 +1381,14 @@ LEFT JOIN LATERAL (
 ) saved ON true
 WHERE l.program_id = $1
   AND ($2::uuid IS NULL OR l.id = $2::uuid)
+  AND (
+    $2::uuid IS NOT NULL
+    OR l.disabled_at IS NULL
+    OR EXISTS (
+      SELECT 1 FROM mentorix.program_block_leaderboard_results r
+      WHERE r.program_block_leaderboard_id = l.id
+    )
+  )
 ORDER BY 6, 7, COALESCE(tree.sort_order, saved.sort_order), l.title, l.id
 `
 
@@ -1399,7 +1407,8 @@ type ListTrainerLeaderboardsRow struct {
 	DayNumber  int32       `json:"day_number"`
 }
 
-// The leaderboards of a program, the switched off ones included. The place comes from the
+// The leaderboards of a program. Without leaderboard_id, a switched off one with no result
+// row is left out; asked for by id, it is still returned. The place comes from the
 // working tree and, when the block has left it, from the newest version that has it.
 // A leaderboard found in neither has an empty block type.
 func (q *Queries) ListTrainerLeaderboards(ctx context.Context, arg ListTrainerLeaderboardsParams) ([]ListTrainerLeaderboardsRow, error) {

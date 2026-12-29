@@ -3874,7 +3874,7 @@ paths:
         - bearerAuth: []
       responses:
         "200":
-          description: Switched off ones included, in program order
+          description: Switched off ones with a result included, in program order
           content:
             application/json:
               schema:
