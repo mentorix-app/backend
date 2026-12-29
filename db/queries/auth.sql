@@ -178,6 +178,16 @@ FROM mentorix.users
 WHERE id = $1
 FOR UPDATE;
 
+-- name: LockUserForNoKeyUpdate :one
+-- The Telegram link merge holds the surviving account this way. It still waits for a deletion
+-- or another merge, and lets foreign key checks through: under FOR UPDATE, a first save by that
+-- user would hold its new row while waiting for this lock, and deadlock with the move of the
+-- app's row onto it.
+SELECT id
+FROM mentorix.users
+WHERE id = $1
+FOR NO KEY UPDATE;
+
 -- name: ListAuthIdentitiesByUserID :many
 SELECT provider, subject
 FROM mentorix.auth_identities

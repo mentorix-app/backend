@@ -70,6 +70,37 @@ func (q *Queries) ListClientDayStickers(ctx context.Context, arg ListClientDaySt
 	return items, nil
 }
 
+const moveClientDayStickers = `-- name: MoveClientDayStickers :exec
+INSERT INTO mentorix.client_day_stickers (user_id, sticker_date, icon, color, text, created_at, modified_at)
+SELECT $1::uuid, f.sticker_date, f.icon, f.color, f.text, f.created_at, f.modified_at
+FROM mentorix.client_day_stickers f
+WHERE f.user_id = $2::uuid
+ORDER BY f.sticker_date
+FOR UPDATE
+ON CONFLICT (user_id, sticker_date) DO UPDATE
+SET icon = EXCLUDED.icon,
+    color = EXCLUDED.color,
+    text = EXCLUDED.text,
+    created_at = EXCLUDED.created_at,
+    modified_at = EXCLUDED.modified_at
+WHERE EXCLUDED.modified_at > client_day_stickers.modified_at
+`
+
+type MoveClientDayStickersParams struct {
+	ToUserID   pgtype.UUID `json:"to_user_id"`
+	FromUserID pgtype.UUID `json:"from_user_id"`
+}
+
+// Telegram link merge: the app's stickers go to the surviving account. On a date both have, the
+// one modified later stays whole, the surviving account's on equal times. FOR UPDATE waits for
+// an edit of an app sticker that is being written and moves its result; a later save waits for
+// the merge. A later delete by the app account also waits, then finds nothing and answers
+// success, while the moved copy stays. The source rows go with their user.
+func (q *Queries) MoveClientDayStickers(ctx context.Context, arg MoveClientDayStickersParams) error {
+	_, err := q.db.Exec(ctx, moveClientDayStickers, arg.ToUserID, arg.FromUserID)
+	return err
+}
+
 const upsertClientDaySticker = `-- name: UpsertClientDaySticker :one
 INSERT INTO mentorix.client_day_stickers (user_id, sticker_date, icon, color, text)
 VALUES ($1, $2, $3, $4, $5)

@@ -52,6 +52,10 @@ The error body is the usual `code` and `message` pair.
 | `404 user_not_found` | A write with a valid token of an account that no longer exists. The list and the delete answer as for an account with no stickers. |
 | `413 payload_too_large` | A write body over 16000 bytes. Checked after the token. |
 
+## Telegram link merge
+
+When a Telegram links to an account that already exists, the empty app account is deleted (see [auth.md](auth.md)). Its stickers move to the Telegram account in the same transaction. When both accounts have a sticker for the same date, the one with the later `modified_at` stays whole. On equal times the Telegram account's sticker stays. A refused link moves nothing.
+
 ## Account deletion
 
 The table has a foreign key to `users` with `ON DELETE CASCADE`. Deleting the account removes its stickers together with the user row; the deletion has no step of its own for them. See [account-deletion.md](account-deletion.md). Rolling back migration 38 drops the table, and with it every sticker.

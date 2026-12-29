@@ -395,6 +395,23 @@ func (q *Queries) LockUserForKeyShare(ctx context.Context, id pgtype.UUID) (pgty
 	return id, err
 }
 
+const lockUserForNoKeyUpdate = `-- name: LockUserForNoKeyUpdate :one
+SELECT id
+FROM mentorix.users
+WHERE id = $1
+FOR NO KEY UPDATE
+`
+
+// The Telegram link merge holds the surviving account this way. It still waits for a deletion
+// or another merge, and lets foreign key checks through: under FOR UPDATE, a first save by that
+// user would hold its new row while waiting for this lock, and deadlock with the move of the
+// app's row onto it.
+func (q *Queries) LockUserForNoKeyUpdate(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockUserForNoKeyUpdate, id)
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockUserForUpdate = `-- name: LockUserForUpdate :one
 SELECT id
 FROM mentorix.users
